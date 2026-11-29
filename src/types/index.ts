@@ -92,6 +92,7 @@ export interface Entry {
   metadata?: string;
   amountCalculated: number;
   rawTranscript?: string;
+  loggedBy?: string;
   createdAt: string;
   vendor: {
     displayName: string;
@@ -126,6 +127,8 @@ export interface NewVendorPayload {
 
 export interface QueryPayload {
   targetCategory?: string;
+  targetFlat?: string;
+  targetCustomer?: string;
   queryType: 'total_spend' | 'pending_items' | 'vendor_summary';
   timeframe: 'current_month' | 'today' | 'all_time';
 }

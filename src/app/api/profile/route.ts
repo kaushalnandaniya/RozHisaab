@@ -1,78 +1,98 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getActiveHousehold, getActiveVendorContext, getWorkspaceSession } from '@/lib/db/context';
+import { PUT as updateHouseholdProfile } from '@/app/api/household/profile/route';
+import { PUT as updateVendorProfile } from '@/app/api/vendor/profile/route';
+import { normalizePersona } from '@/lib/persona';
 
+/**
+ * Backwards-compatible profile adapter (`/api/profile`).
+ * Aggregates read-only views from the separated `WorkspaceSession`, `Household`,
+ * and `VendorBusiness` tables, and forwards mutations strictly to the respective
+ * bounded-context endpoint so Household and Vendor data never mix.
+ */
 export async function GET() {
   try {
-    let user = await prisma.user.findFirst();
-    if (!user) {
-      user = await prisma.user.create({
-        data: {
-          name: 'Sharma Household',
-          role: 'household',
-          householdCode: 'SHARMA-402',
-          activeMemberName: 'Kaushal',
-          vendorBusinessName: 'Raju Doodh Dairy',
-          vendorCategory: 'milk',
-          vendorRouteName: 'Gokuldham Heights - Tower A'
-        }
-      });
-    }
+    const session = await getWorkspaceSession();
+    const { household, members, activeMember } = await getActiveHousehold();
+    const { business, activeRoute } = await getActiveVendorContext();
 
     return NextResponse.json({
       user: {
-        id: user.id,
-        name: user.name,
-        role: user.role,
-        householdCode: user.householdCode,
-        activeMemberName: user.activeMemberName,
-        vendorBusinessName: user.vendorBusinessName || 'Raju Doodh Dairy',
-        vendorCategory: user.vendorCategory || 'milk',
-        vendorRouteName: user.vendorRouteName || 'Gokuldham Heights - Tower A',
-        merchantUpiPhone: user.merchantUpiPhone || '9876543210',
-        merchantRate: user.merchantRate || 68,
-        availableMembers: ['Kaushal', 'Mummy', 'Papa', 'Sister', 'Grandpa']
-      }
+        id: session.id,
+        name: household.name,
+        role: session.activePersona,
+        householdCode: household.syncCode,
+        activeMemberName: activeMember.name,
+        vendorBusinessName: business.businessName,
+        vendorCategory: business.category,
+        vendorRouteName: activeRoute.name,
+        merchantUpiPhone: business.upiPhone,
+        merchantRate: business.unitRate,
+        availableMembers: members.map((m) => m.name),
+      },
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to load profile';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
 
 export async function PUT(req: NextRequest) {
   try {
     const body = await req.json();
-    const { 
-      role, 
-      activeMemberName, 
-      householdCode, 
-      vendorBusinessName, 
-      vendorCategory, 
-      vendorRouteName,
-      merchantUpiPhone,
-      merchantRate
-    } = body;
+    const session = await getWorkspaceSession();
 
-    let user = await prisma.user.findFirst();
-    if (!user) {
-      user = await prisma.user.create({ data: { name: 'Sharma Household' } });
+    if (body.role !== undefined) {
+      await prisma.workspaceSession.update({
+        where: { id: session.id },
+        data: { activePersona: normalizePersona(body.role) },
+      });
     }
 
-    const updated = await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        role: role !== undefined ? role : undefined,
-        activeMemberName: activeMemberName !== undefined ? activeMemberName : undefined,
-        householdCode: householdCode !== undefined ? householdCode : undefined,
-        vendorBusinessName: vendorBusinessName !== undefined ? vendorBusinessName : undefined,
-        vendorCategory: vendorCategory !== undefined ? vendorCategory : undefined,
-        vendorRouteName: vendorRouteName !== undefined ? vendorRouteName : undefined,
-        merchantUpiPhone: merchantUpiPhone !== undefined ? merchantUpiPhone : undefined,
-        merchantRate: merchantRate !== undefined ? parseFloat(merchantRate) : undefined
-      }
-    });
+    if (
+      body.activeMemberName !== undefined ||
+      body.householdCode !== undefined ||
+      body.selectedServices !== undefined
+    ) {
+      const hReq = new NextRequest(req.url, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          activeMemberName: body.activeMemberName,
+          syncCode: body.householdCode,
+          selectedServices: body.selectedServices,
+        }),
+      });
+      await updateHouseholdProfile(hReq);
+    }
 
-    return NextResponse.json({ success: true, user: updated });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    if (
+      body.vendorBusinessName !== undefined ||
+      body.vendorCategory !== undefined ||
+      body.vendorRouteName !== undefined ||
+      body.merchantUpiPhone !== undefined ||
+      body.merchantRate !== undefined
+    ) {
+      const vReq = new NextRequest(req.url, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          businessName: body.vendorBusinessName,
+          category: body.vendorCategory,
+          routeName: body.vendorRouteName,
+          upiPhone: body.merchantUpiPhone,
+          unitRate: body.merchantRate,
+        }),
+      });
+      await updateVendorProfile(vReq);
+    }
+
+    const refreshed = await GET();
+    const data = await refreshed.json();
+    return NextResponse.json({ success: true, user: data.user });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to update profile';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

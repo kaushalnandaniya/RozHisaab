@@ -1,0 +1,301 @@
+'use client';
+
+import React, { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
+import CustomerCalendarModal from '@/components/CustomerCalendarModal';
+import { useVendor } from '@/components/vendor/VendorContext';
+import {
+  IndianRupee,
+  Download,
+  Printer,
+  FileSpreadsheet,
+  ChevronLeft,
+  ChevronRight
+} from 'lucide-react';
+import { formatMonthLabel, monthOf, shiftMonth } from '@/lib/dates';
+import { formatQty } from '@/lib/persona';
+
+interface CustomerDelivery {
+  id: string;
+  customerId: string;
+  deliveryDate: string;
+  quantity: number;
+  unit: string;
+  action: string;
+  amount: number;
+  notes?: string;
+}
+
+interface Customer {
+  id: string;
+  flatNumber: string;
+  customerName: string;
+  phone?: string;
+  dailyQuantity: number;
+  totalBilled: number;
+  totalPaid: number;
+  pendingBalance: number;
+  deliveries?: CustomerDelivery[];
+}
+
+export default function VendorCustomersPage() {
+  const { business, activeRoute, trade } = useVendor();
+  const [activeMonth, setActiveMonth] = useState<string>(() => monthOf());
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [selectedCalendarCustomerId, setSelectedCalendarCustomerId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const monthLabel = formatMonthLabel(activeMonth);
+
+  const fetchCustomers = useCallback(async () => {
+    setLoading(true);
+    try {
+      const qs = activeRoute.id ? `?routeId=${encodeURIComponent(activeRoute.id)}` : '';
+      const res = await fetch(`/api/vendor/customers${qs}`, { cache: 'no-store' });
+      const data = await res.json();
+      if (data.customers) setCustomers(data.customers);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
+  }, [activeRoute.id]);
+
+  useEffect(() => {
+    setSelectedCalendarCustomerId(null);
+    fetchCustomers();
+  }, [activeRoute.id, fetchCustomers]);
+
+  const handleUpdateDelivery = async (customerId: string, date: string, quantity: number, action: string) => {
+    await fetch('/api/vendor/customers', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ customerId, deliveryDate: date, quantity, action, mode: 'set' }),
+    });
+    await fetchCustomers();
+  };
+
+  const getCustomerMonthStats = (c: Customer) => {
+    const prefix = `${activeMonth}-`;
+    const rows = (c.deliveries || []).filter((d) => d.deliveryDate.startsWith(prefix));
+    const loggedQty = rows.reduce((sum, r) => sum + (r.action === 'absent' ? 0 : r.quantity), 0);
+    const absentDays = rows.filter((r) => r.action === 'absent').length;
+    const deliveredDays = new Set(
+      rows.filter((r) => r.action !== 'absent' && r.quantity > 0).map((r) => r.deliveryDate)
+    ).size;
+    return { loggedQty, absentDays, deliveredDays };
+  };
+
+  const downloadSocietyLedgerCSV = () => {
+    const today = new Date();
+    const headers = [
+      'Flat Number',
+      'Resident Name',
+      'Phone Number',
+      `Daily Quantity (${trade.unit})`,
+      `Logged ${monthLabel} Supply (${trade.unit})`,
+      'Days Delivered',
+      'Leaves (Chhutti)',
+      `Rate (INR/${trade.label})`,
+      'Total Billed (INR)',
+      'Total Paid (INR)',
+      'Pending Receivables (INR)',
+      'Payment Status',
+    ];
+
+    const rows = customers.map((c) => {
+      const stats = getCustomerMonthStats(c);
+      return [
+        `"${c.flatNumber}"`,
+        `"${c.customerName}"`,
+        `"${c.phone || ''}"`,
+        c.dailyQuantity,
+        stats.loggedQty.toFixed(1),
+        stats.deliveredDays,
+        stats.absentDays,
+        business.unitRate,
+        (c.totalBilled ?? 0).toFixed(0),
+        (c.totalPaid ?? 0).toFixed(0),
+        c.pendingBalance.toFixed(0),
+        c.pendingBalance <= 0 ? 'Cleared / Paid' : 'Pending Payment',
+      ];
+    });
+
+    const csvContent = [
+      `# ${business.businessName} — Apartment Route Ledger (${activeRoute.name})`,
+      `# Month: ${monthLabel} | Exported: ${today.toLocaleDateString('en-IN')}`,
+      headers.join(','),
+      ...rows.map((r) => r.join(',')),
+    ].join('\n');
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `RozHisaab_${activeRoute.name.replace(/[^a-zA-Z0-9]/g, '_')}_${activeMonth}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const totalReceivables = customers.reduce((sum, c) => sum + (c.pendingBalance || 0), 0);
+  const selectedCalendarCustomer = selectedCalendarCustomerId
+    ? customers.find((c) => c.id === selectedCalendarCustomerId) || null
+    : null;
+
+  return (
+    <div className="space-y-6">
+      <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-2xl p-1.5 rounded-xl bg-emerald-50 text-emerald-700">📖</span>
+              <h1 className="text-xl font-extrabold tracking-tight text-slate-900">
+                {business.businessName} — Grahak Khata & Delivery Tally
+              </h1>
+            </div>
+            <p className="text-xs text-slate-500 mt-1">
+              Route: <strong>{activeRoute.name}</strong> • Event-sourced per-flat balances & delivery slips
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-2xl p-1">
+              <button onClick={() => setActiveMonth((m) => shiftMonth(m, -1))} className="p-1.5 rounded-xl hover:bg-white text-slate-600">
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="text-xs font-extrabold text-slate-800 px-2 min-w-[110px] text-center">{monthLabel}</span>
+              <button onClick={() => setActiveMonth((m) => shiftMonth(m, 1))} className="p-1.5 rounded-xl hover:bg-white text-slate-600">
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-slate-50 border border-slate-200/80 px-4 py-2.5 rounded-2xl text-center">
+              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Route Flats</span>
+              <span className="text-lg font-black text-slate-900">{customers.length} Flats</span>
+            </div>
+
+            <div className="bg-emerald-50 border border-emerald-200/80 px-5 py-2.5 rounded-2xl text-right">
+              <span className="text-[10px] font-bold uppercase tracking-wider block text-emerald-700">Total Vasooli Due</span>
+              <span className="text-xl font-black flex items-center justify-end text-emerald-700">
+                <IndianRupee className="w-4 h-4" />
+                {totalReceivables.toFixed(0)}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Society Export Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-emerald-200/80 rounded-3xl p-4 shadow-2xs print:hidden">
+        <div className="flex items-center gap-2.5">
+          <span className="p-2 rounded-xl bg-emerald-50 text-emerald-700">
+            <FileSpreadsheet className="w-5 h-5" />
+          </span>
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">Society Route Reports & Audit ({monthLabel})</h2>
+            <p className="text-[11px] text-slate-500">Download RWA CSV with event-sourced billed/paid/due columns or print statements</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={downloadSocietyLedgerCSV}
+            className="flex items-center gap-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl shadow-xs transition-all active:scale-95"
+          >
+            <Download className="w-4 h-4" />
+            <span>Export Ledger (CSV)</span>
+          </button>
+          <button
+            onClick={() => window.print()}
+            className="flex items-center gap-1.5 text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 px-3.5 py-2 rounded-xl transition-all active:scale-95"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Print Statement</span>
+          </button>
+        </div>
+      </div>
+
+      {loading && <p className="text-xs text-slate-400 font-semibold">Loading route customers...</p>}
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {customers.map((c) => {
+          const stats = getCustomerMonthStats(c);
+          return (
+            <div key={c.id} className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-xs flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-xs font-black bg-slate-900 text-white px-2.5 py-1 rounded-xl font-mono">
+                      {c.flatNumber}
+                    </span>
+                    <div>
+                      <h3 className="text-sm font-black text-slate-900">{c.customerName}</h3>
+                      <p className="text-[11px] text-slate-400 font-medium">
+                        Daily: {c.dailyQuantity > 0 ? `${formatQty(c.dailyQuantity)} ${trade.short}` : 'On demand'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="text-right">
+                    <span className="text-[10px] text-slate-400 font-semibold block">Pending Due:</span>
+                    <span className="text-base font-black text-emerald-700 flex items-center justify-end">
+                      <IndianRupee className="w-3.5 h-3.5" />
+                      {c.pendingBalance.toFixed(0)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-4 space-y-2 text-xs">
+                  <div className="flex items-center justify-between py-1 border-b border-slate-50 text-slate-600">
+                    <span>Logged ({monthLabel.split(' ')[0]}):</span>
+                    <span className="font-bold text-slate-900">
+                      {formatQty(stats.loggedQty)} {trade.unit} ({stats.deliveredDays}d)
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between py-1 border-b border-slate-50 text-slate-600">
+                    <span>Billed / Paid:</span>
+                    <span className="font-bold text-slate-900">
+                      ₹{(c.totalBilled ?? 0).toFixed(0)} / <span className="text-emerald-700">₹{(c.totalPaid ?? 0).toFixed(0)}</span>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between py-1 text-slate-600">
+                    <span>Phone / WhatsApp:</span>
+                    <span className="font-mono text-slate-800">{c.phone || 'Not set'}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
+                <button
+                  onClick={() => setSelectedCalendarCustomerId(c.id)}
+                  className="text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 rounded-xl flex items-center gap-1 transition-all active:scale-95"
+                >
+                  <span>📅 {trade.cardLabel}</span>
+                </button>
+                <Link href={`/vendor/invoices?customerId=${c.id}`} className="text-xs font-bold text-slate-700 hover:text-emerald-700">
+                  Invoice & Vasooli →
+                </Link>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {selectedCalendarCustomer && (
+        <CustomerCalendarModal
+          customer={selectedCalendarCustomer}
+          businessName={business.businessName}
+          vendorCategory={business.category}
+          routeName={activeRoute.name}
+          merchantUpiPhone={business.upiPhone}
+          merchantRate={business.unitRate}
+          isOpen={Boolean(selectedCalendarCustomer)}
+          onClose={() => setSelectedCalendarCustomerId(null)}
+          onUpdateDelivery={handleUpdateDelivery}
+        />
+      )}
+    </div>
+  );
+}

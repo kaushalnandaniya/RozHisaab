@@ -21,6 +21,8 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { playSuccessChime } from '@/lib/chime';
+import { formatDayLabel, todayISO } from '@/lib/dates';
+import { formatQty } from '@/lib/persona';
 import Link from 'next/link';
 
 interface Entry {
@@ -106,9 +108,9 @@ export default function HouseholdDashboard({
     { label: '❓ Ask Balance', text: 'Is mahine paani ka total kitna hua?' }
   ];
 
-  // Water vendor empty jar balance
+  // Water vendor empty jar balance (real DB value, never fabricated fallback)
   const waterVendor = vendors.find(v => v.category === 'water');
-  const emptyJars = waterVendor?.jarDepositBalance ?? 2;
+  const emptyJars = waterVendor?.jarDepositBalance ?? 0;
 
   return (
     <div className="space-y-6">
@@ -266,7 +268,7 @@ export default function HouseholdDashboard({
                 <span className="text-xs font-bold text-slate-800 block mt-0.5">Settle via WhatsApp & UPI</span>
               </div>
               <Link
-                href="/settle"
+                href="/household/settle"
                 className="mt-2 text-[11px] font-bold text-indigo-700 hover:text-indigo-900 flex items-center gap-1"
               >
                 <span>Hisaab Bhejein</span>
@@ -284,7 +286,7 @@ export default function HouseholdDashboard({
                   dateLabel === 'Aaj' ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Aaj ({new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })})
+                Aaj ({formatDayLabel(todayISO())})
               </button>
               <button
                 onClick={() => onDateFilter('yesterday')}
@@ -329,7 +331,27 @@ export default function HouseholdDashboard({
               </div>
             ) : (
               <div className="space-y-2.5">
-                {entries.map((entry) => (
+                {entries.map((entry) => {
+                  let emptyReturned = 0;
+                  if (entry.metadata) {
+                    try {
+                      emptyReturned = Number(JSON.parse(entry.metadata).emptyReturned) || 0;
+                    } catch {
+                      emptyReturned = 0;
+                    }
+                  }
+                  const detailText =
+                    entry.action === 'advance'
+                      ? `₹${entry.amountCalculated.toFixed(0)} advance`
+                      : entry.action === 'returned'
+                      ? `${emptyReturned || entry.quantity} khali jar wapas`
+                      : entry.action === 'absent'
+                      ? 'Chhutti (Absent)'
+                      : entry.action === 'skipped'
+                      ? 'Skipped / Band'
+                      : `${formatQty(entry.quantity)} ${entry.unit}${emptyReturned > 0 ? ` (${emptyReturned} empty returned)` : ''}`;
+
+                  return (
                   <div
                     key={entry.id}
                     className="p-3.5 rounded-2xl border border-slate-100 bg-slate-50/70 hover:bg-slate-50 flex items-center justify-between gap-3 transition-all"
@@ -351,7 +373,7 @@ export default function HouseholdDashboard({
                         </div>
                         <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500 font-medium">
                           <span className="font-bold text-slate-700">
-                            {entry.quantity} {entry.unit}
+                            {detailText}
                           </span>
                           <span>•</span>
                           <span className="capitalize text-slate-500">{entry.action}</span>
@@ -365,10 +387,16 @@ export default function HouseholdDashboard({
                     </div>
 
                     <div className="flex items-center gap-3">
-                      <span className="text-xs font-black text-slate-900 flex items-center">
-                        <IndianRupee className="w-3 h-3" />
-                        {entry.amountCalculated.toFixed(0)}
-                      </span>
+                      {entry.action === 'advance' ? (
+                        <span className="text-xs font-black text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg">
+                          -₹{entry.amountCalculated.toFixed(0)} Adv
+                        </span>
+                      ) : (
+                        <span className="text-xs font-black text-slate-900 flex items-center">
+                          <IndianRupee className="w-3 h-3" />
+                          {entry.amountCalculated.toFixed(0)}
+                        </span>
+                      )}
                       <button
                         onClick={() => onDeleteEntry(entry.id)}
                         className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all"
@@ -378,7 +406,8 @@ export default function HouseholdDashboard({
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
