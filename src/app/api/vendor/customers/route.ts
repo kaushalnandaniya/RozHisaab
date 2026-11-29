@@ -1,0 +1,281 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
+import { getActiveVendorContext } from '@/lib/db/context';
+import { computeCustomerBalance } from '@/lib/ledger/calculator';
+import { normalizeFlat } from '@/lib/customer-match';
+import { isValidISODate } from '@/lib/dates';
+
+function formatEnrichedCustomer(c: {
+  id: string;
+  routeId: string;
+  flatNumber: string;
+  normalizedFlat: string;
+  customerName: string;
+  phone: string | null;
+  dailyQuantity: number;
+  createdAt: Date;
+  deliveries: Array<{
+    id: string;
+    customerId: string;
+    batchId: string | null;
+    deliveryDate: string;
+    quantity: number;
+    unit: string;
+    action: string;
+    rateApplied: number;
+    amount: number;
+    notes: string | null;
+    createdAt: Date;
+  }>;
+  payments: Array<{
+    id: string;
+    customerId: string;
+    amount: number;
+    method: string;
+    note: string | null;
+    paidAt: Date;
+  }>;
+}) {
+  const totals = computeCustomerBalance(c.deliveries, c.payments);
+  return {
+    ...c,
+    ...totals,
+  };
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    const routeId = req.nextUrl.searchParams.get('routeId');
+    const { activeRoute } = await getActiveVendorContext(routeId);
+
+    const customers = await prisma.routeCustomer.findMany({
+      where: { routeId: activeRoute.id },
+      include: {
+        deliveries: { orderBy: [{ deliveryDate: 'asc' }, { createdAt: 'asc' }] },
+        payments: { orderBy: { paidAt: 'desc' } },
+      },
+      orderBy: { flatNumber: 'asc' },
+    });
+
+    return NextResponse.json({
+      route: activeRoute,
+      customers: customers.map(formatEnrichedCustomer),
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to fetch customers';
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const { flatNumber, customerName, phone, dailyQuantity, routeId } = body;
+    const { activeRoute } = await getActiveVendorContext(routeId);
+
+    const rawFlat = typeof flatNumber === 'string' && flatNumber.trim() ? flatNumber.trim() : 'Flat 101';
+    const normFlat = normalizeFlat(rawFlat) || rawFlat.toUpperCase();
+
+    const duplicate = await prisma.routeCustomer.findUnique({
+      where: { routeId_normalizedFlat: { routeId: activeRoute.id, normalizedFlat: normFlat } },
+    });
+    if (duplicate) {
+      return NextResponse.json(
+        { error: `${duplicate.flatNumber} (${duplicate.customerName}) already exists on ${activeRoute.name}.` },
+        { status: 409 }
+      );
+    }
+
+    const parsedDaily = dailyQuantity !== undefined && dailyQuantity !== '' ? parseFloat(dailyQuantity) : 1.0;
+
+    const customer = await prisma.routeCustomer.create({
+      data: {
+        routeId: activeRoute.id,
+        flatNumber: rawFlat,
+        normalizedFlat: normFlat,
+        customerName: typeof customerName === 'string' && customerName.trim() ? customerName.trim() : 'Resident',
+        phone: typeof phone === 'string' && phone.trim() ? phone.trim() : null,
+        dailyQuantity: Number.isFinite(parsedDaily) && parsedDaily >= 0 ? parsedDaily : 1.0,
+      },
+      include: { deliveries: true, payments: true },
+    });
+
+    return NextResponse.json({ success: true, customer: formatEnrichedCustomer(customer) });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to create customer';
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function PUT(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const {
+      customerId,
+      deliveryDate,
+      quantity,
+      action,
+      notes,
+      clearBalance,
+      paymentMethod = 'upi',
+      paymentNote,
+      mode = 'set',
+      flatNumber,
+      customerName,
+      phone,
+      dailyQuantity,
+    } = body;
+
+    if (!customerId) {
+      return NextResponse.json({ error: 'Missing customerId' }, { status: 400 });
+    }
+
+    const { business, routes, trade } = await getActiveVendorContext();
+    const routeIds = routes.map((r) => r.id);
+
+    const customer = await prisma.routeCustomer.findFirst({
+      where: { id: customerId, routeId: { in: routeIds } },
+      include: { deliveries: true, payments: true },
+    });
+
+    if (!customer) {
+      return NextResponse.json({ error: 'Customer not found' }, { status: 404 });
+    }
+
+    const loadFull = () =>
+      prisma.routeCustomer.findUniqueOrThrow({
+        where: { id: customerId },
+        include: {
+          deliveries: { orderBy: [{ deliveryDate: 'asc' }, { createdAt: 'asc' }] },
+          payments: { orderBy: { paidAt: 'desc' } },
+        },
+      });
+
+    // 1. Event-sourced "Mark as Paid": inserts an immutable CustomerPayment for exact pendingBalance!
+    if (clearBalance === true) {
+      const currentTotals = computeCustomerBalance(customer.deliveries, customer.payments);
+      if (currentTotals.pendingBalance > 0) {
+        await prisma.customerPayment.create({
+          data: {
+            customerId,
+            amount: currentTotals.pendingBalance,
+            method: ['upi', 'cash', 'bank'].includes(paymentMethod) ? paymentMethod : 'upi',
+            note: typeof paymentNote === 'string' && paymentNote.trim() ? paymentNote.trim() : 'Full settlement (Marked as Paid)',
+          },
+        });
+      }
+      const updated = await loadFull();
+      return NextResponse.json({ success: true, customer: formatEnrichedCustomer(updated) });
+    }
+
+    // 2. Customer profile edit (without deliveryDate)
+    if (!deliveryDate && (flatNumber !== undefined || customerName !== undefined || phone !== undefined || dailyQuantity !== undefined)) {
+      const parsedDaily = dailyQuantity !== undefined ? parseFloat(dailyQuantity) : undefined;
+      const nextFlat = flatNumber !== undefined ? String(flatNumber).trim() : undefined;
+      await prisma.routeCustomer.update({
+        where: { id: customerId },
+        data: {
+          flatNumber: nextFlat,
+          normalizedFlat: nextFlat ? normalizeFlat(nextFlat) || nextFlat.toUpperCase() : undefined,
+          customerName: customerName !== undefined ? String(customerName).trim() : undefined,
+          phone: phone !== undefined ? String(phone).trim() || null : undefined,
+          dailyQuantity: parsedDaily !== undefined && Number.isFinite(parsedDaily) ? Math.max(0, parsedDaily) : undefined,
+        },
+      });
+      const updated = await loadFull();
+      return NextResponse.json({ success: true, customer: formatEnrichedCustomer(updated) });
+    }
+
+    // 3. Delivery record add / day-override (with rateApplied snapshot!)
+    if (!isValidISODate(deliveryDate)) {
+      return NextResponse.json({ error: 'Missing or invalid deliveryDate (expected YYYY-MM-DD)' }, { status: 400 });
+    }
+
+    const unitRate = business.unitRate;
+    const resolvedAction = action || 'received';
+    const qty = resolvedAction === 'absent' ? 0 : Math.max(0, parseFloat(quantity) || 0);
+    const newAmount = resolvedAction === 'absent' ? 0 : qty * unitRate;
+
+    await prisma.$transaction(async (tx) => {
+      if (mode === 'add' && resolvedAction !== 'absent') {
+        await tx.customerDelivery.create({
+          data: {
+            customerId,
+            deliveryDate,
+            quantity: qty,
+            unit: trade.unit,
+            action: resolvedAction,
+            rateApplied: unitRate,
+            amount: newAmount,
+            notes: notes || (resolvedAction === 'extra' ? `Extra ${trade.unit}` : 'Quick delivery'),
+          },
+        });
+        return;
+      }
+
+      // Canonical day-override: reconciles any multi-row deliveries on that date cleanly
+      const existingDeliveries = await tx.customerDelivery.findMany({
+        where: { customerId, deliveryDate },
+        orderBy: { createdAt: 'asc' },
+      });
+
+      if (existingDeliveries.length > 0) {
+        const [primary, ...extras] = existingDeliveries;
+        if (extras.length > 0) {
+          await tx.customerDelivery.deleteMany({
+            where: { id: { in: extras.map((e) => e.id) } },
+          });
+        }
+        await tx.customerDelivery.update({
+          where: { id: primary.id },
+          data: {
+            quantity: qty,
+            unit: trade.unit,
+            action: resolvedAction,
+            rateApplied: unitRate,
+            amount: newAmount,
+            notes: notes || (resolvedAction === 'absent' ? 'Chhutti' : undefined),
+          },
+        });
+      } else {
+        await tx.customerDelivery.create({
+          data: {
+            customerId,
+            deliveryDate,
+            quantity: qty,
+            unit: trade.unit,
+            action: resolvedAction,
+            rateApplied: unitRate,
+            amount: newAmount,
+            notes: notes || (resolvedAction === 'absent' ? 'Chhutti' : undefined),
+          },
+        });
+      }
+    });
+
+    const updated = await loadFull();
+    return NextResponse.json({ success: true, customer: formatEnrichedCustomer(updated) });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to update customer';
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const id = req.nextUrl.searchParams.get('id');
+    if (!id) return NextResponse.json({ error: 'Missing customer id' }, { status: 400 });
+
+    const { routes } = await getActiveVendorContext();
+    const existing = await prisma.routeCustomer.findFirst({
+      where: { id, routeId: { in: routes.map((r) => r.id) } },
+    });
+    if (!existing) return NextResponse.json({ error: 'Customer not found' }, { status: 404 });
+
+    await prisma.routeCustomer.delete({ where: { id } });
+    return NextResponse.json({ success: true, message: 'Customer deleted from route' });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to delete customer';
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
