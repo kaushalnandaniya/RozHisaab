@@ -1,131 +1,193 @@
 # RozHisaab 🎙️🇮🇳
 
-> **A Voice-First Daily Doorstep Ledger for Indian Homes**  
-> Built for the **Scaler × Wispr Flow ("Build for Bharat" / "India Runs on Voice") Hackathon**  
-> **Theme:** Everyday Access for All / Livelihoods & Small Business
+> **Voice-First Daily Doorstep Ledger for Indian Households & Local Delivery Vendors**
+
+RozHisaab eliminates month-end billing disputes for everyday Indian doorstep services — milk, 20L water cans (with empty-jar deposit tracking), *presswala* (ironing), domestic help leaves/advances, tiffin, and newspaper — using a **3-second vernacular voice workflow** across **Hindi, Hinglish, Gujarati, Marathi, and English**.
 
 ---
 
-## 🌟 The Problem
-Every Indian household buys daily recurring doorstep services where quantities fluctuate constantly without receipts:
-- 🥛 **Milk:** 1L regular, 1.5L when relatives visit
-- 💧 **20L Water Cans:** 2 delivered, 1 empty jar returned (deposit tracking)
-- 👔 **Presswala (Ironing):** 4 shirts, 2 pants given; pending returns
-- 🧹 **Maid / Kaamwali Didi:** Leaves/chhutti, cash advances
-- 🍱 **Tiffin Service / Newspaper:** Skipped or paused days
+## ✨ Two Strictly Isolated Workspaces
 
-Because transactions happen at the front door while holding bags or rushing out, nobody opens an expense app to type 4 entries daily. At month-end, households and vendors argue over disputed counts, costing Indian families **₹400–₹1,500 every month** in leakages and damaging trust.
+RozHisaab is architected as two independent bounded contexts — physically separated across Next.js route groups, API endpoints, NLP parsers, and Prisma database models — so household expenses and vendor route receivables never mix.
 
----
-
-## 🚀 The Voice-First Solution
-**RozHisaab** is a two-sided voice-first platform tailored for both Indian households and local doorstep vendors:
-
-### 1. 🏠 Household / Family Mode (Ghar Ka Sadasya)
-- **3-Second Compound Voice Log:** Speak one natural sentence right as the door closes:  
+### 1. 🏠 Household Mode (`/household/*`) — *Ghar Ka Hisaab*
+- **3-Second Compound Voice Logging:** Speak one natural sentence as the door closes:
   > *"Aaj doodh dedh litre liya, 2 water can aaye aur 1 khali jar wapas diya, aur didi chhutti pe hain."*
-- **Instant Multi-Vendor Parsing:** Automatically splits into structured records:
-  - 🥛 Milk: +1.5 L
-  - 💧 Water: +2 Cans, 1 Empty Jar returned (deposit balance updated)
-  - 🧹 Maid: Absent (Chhutti)
-- **Family Shared Sync:** Share your Household Code (e.g. `SHARMA-402`) with family members (Kaushal, Mummy, Papa, etc.) so multiple family members can log daily doorstep items without duplicate logs.
-- **Voice Q&A:** Spoken balance checks: *"Is mahine paani ka total kitna hua?"*
-- **1-Click Direct UPI & WhatsApp Settlement:** Generates date-stamped WhatsApp bills and native `upi://` links (Google Pay, PhonePe, Paytm, BHIM) to settle month-end bills without disputes.
+- **Atomic Multi-Item Persistence & Batch Undo:** Compound sentences persist atomically inside a single database transaction with a shared `batchId` — saying *"Arrey galat ho gaya, cancel karo"* or tapping **Undo** reverses the entire spoken batch and restores exact water jar balances.
+- **Database-Persisted Family Sync:** Manage family members (`FamilyMember`) and share a `Household` sync code (e.g. `SHARMA-402`) so every doorstep log records who accepted the delivery (`Kaushal`, `Mummy`, `Papa`, etc.).
+- **Month-Scoped Ledger & Settlement (`/household/ledger`, `/household/settle`):** IST month-scoped tally deducting cash advances and recorded `HouseholdPayment`s, with 1-tap WhatsApp summary cards and clamped `upi://` payment links.
 
-### 2. 🛵 Local Vendor / Vyapari Mode (Doodhwala, Water Supplier, Presswala)
-- **Route Delivery Batching:** Vendors delivering across apartment societies can speak their entire morning route in a single breath:  
-  > *"Flat 402 dedh litre, Flat 501 do litre, Flat 104 chhutti"*
-- **Apartment Customer Book:** Per-flat ledger with automated pending balance updates.
-- **1-Tap WhatsApp Invoicing:** Send itemized monthly bills directly to apartment residents.
-
-### 3. 📱 Adaptive Auto-Responsive UI
-- **Desktop Mode (≥ md):** Two-column command center with a persistent left voice station, quick preset chips, sticky top navigation bar, and expanded tables.
-- **Mobile Mode (< md):** Handheld-first single-column feed, sticky bottom navigation bar, and big tap-friendly controls.
-- **Category Onboarding Wizard:** First-time launch wizard prompts the user to select their category (Ghar Ka Sadasya vs Local Vyapari) and customize their profile.
+### 2. 🛵 Local Vendor Mode (`/vendor/*`) — *Vyapari Console*
+- **Voice Route Run:** Log an entire apartment floor in one breath:
+  > *"Flat 402 dedh litre, Flat 501 do litre, Flat 104 chhutti"* or *"गुप्ता जी को 2 L दूध extra दिया आज"*
+- **Deterministic Indic Customer Matching:** Exact normalized flat matching (`Flat 40` never matches `Flat 402`) plus Devanagari/Gujarati ↔ Latin phonetic matching (`गुप्ता जी` → `Gupta Ji`, `પટેલ ભાઈ` → `Patel Ji`) with zero ghost-customer fabrication on typos.
+- **Multi-Route Support (`/vendor/settings`):** Manage multiple societies or towers (`DeliveryRoute`), each with an isolated flat directory and DB-enforced unique flat numbers (`@@unique([routeId, normalizedFlat])`).
+- **Event-Sourced Vasooli & Payment History (`/vendor/invoices`):** Customer balances are derived deterministically as `SUM(CustomerDelivery.amount) - SUM(CustomerPayment.amount)` with `rateApplied` snapshotted on every delivery — supporting full & partial UPI/Cash/Bank payments, payment reversals, and zero balance drift.
+- **Interactive Monthly Delivery Calendar & RWA Export (`/vendor/customers`):** Month-navigable 30-day delivery slip per flat, society RWA CSV export, printable statements, and 1-tap WhatsApp invoices.
 
 ---
 
-## ⚡ Zero-Config Guarantee (Strict Hackathon Compliance)
-- ✅ **Starts with ONE command:** `docker-compose up` or `npm run dev`
-- ✅ **100% Functional WITHOUT any API keys:**
-  - Uses browser **Web Speech API (`hi-IN`)** for client-side transcription
-  - Uses an offline **Rule-Based Hindi/Hinglish Parser** (`src/lib/parser.ts`) supporting colloquial fraction words (`dedh`, `dhaai`, `paune do`, `sawa`, `aadha`, `chhutti`, `khali jar`)
-  - Uses a self-contained local database
-- ✅ **Optional Cloud Enhancements:** When `GEMINI_API_KEY`, `GROQ_API_KEY`, or `WISPR_API_KEY` are provided, the app automatically unlocks cloud LLM reasoning and Whisper transcription. When omitted, it gracefully displays an info badge without breaking.
+## ⚡ Zero-Config Guarantee
+
+- **Works 100% offline / without API keys:**
+  - Speech-to-text via the browser's built-in **Web Speech API** (`hi-IN`, `gu-IN`, `mr-IN`, `en-IN`).
+  - Deterministic offline vernacular NLP engine (`src/lib/nlp/`) supporting Indian colloquial fractions (`dedh`, `dhaai`, `paune do`, `sawa`, `aadha`, `દોઢ`, `અઢી`, `दीड`, `अडीच`) and Devanagari/Gujarati numerals at **sub-1ms p95 latency**.
+  - Embedded **SQLite + Prisma** database (`prisma/dev.db`).
+- **Optional Cloud AI Enhancements:**
+  - `GEMINI_API_KEY` — unlocks persona-scoped Gemini Flash parsing with strict intent validation and offline fallback.
+  - `GROQ_API_KEY` — unlocks server-side Groq Whisper transcription (`/api/transcribe`).
 
 ---
 
-## 🐳 Quick Start (One Command with Docker)
+## 🏗️ Bounded-Context Architecture
+
+```mermaid
+flowchart LR
+  subgraph UI["Next.js App Router (Isolated Route Groups)"]
+    HH["/household\n/household/ledger\n/household/settle\n/household/settings"]
+    VN["/vendor\n/vendor/customers\n/vendor/invoices\n/vendor/settings"]
+  end
+
+  subgraph API["Persona-Scoped REST APIs"]
+    HAPI["/api/household/*\nvoice · entries · vendors · settle · profile"]
+    VAPI["/api/vendor/*\nvoice · customers · payments · profile"]
+  end
+
+  subgraph Core["Domain Core"]
+    HNLP["nlp/household-parser.ts"]
+    VNLP["nlp/vendor-parser.ts"]
+    CALC["ledger/calculator.ts\n(Event-Sourced Math)"]
+  end
+
+  subgraph DB["SQLite + Prisma"]
+    HDB["Household · FamilyMember\nHouseholdVendor · DoorstepEntry\nHouseholdPayment"]
+    VDB["VendorBusiness · DeliveryRoute\nRouteCustomer · CustomerDelivery\nCustomerPayment"]
+  end
+
+  HH --> HAPI --> HNLP
+  VN --> VAPI --> VNLP
+  HAPI --> CALC --> HDB
+  VAPI --> CALC --> VDB
+```
+
+---
+
+## 🚀 Quick Start
+
+### Option 1: Docker Compose (Recommended)
 
 ```bash
-# Clone the repository
+git clone https://github.com/kaushalnandaniya/RozHisaab.git
+cd RozHisaab
+docker-compose up --build
+```
+
+Open **[http://localhost:3000](http://localhost:3000)** in Chrome or Edge.
+
+### Option 2: Local Development
+
+```bash
 git clone https://github.com/kaushalnandaniya/RozHisaab.git
 cd RozHisaab
 
-# Run with Docker Compose
-docker-compose up --build
-```
-Open **[http://localhost:3000](http://localhost:3000)** in Google Chrome or Edge.
+# 1. Configure environment
+cp .env.example .env
 
----
-
-## 💻 Local Development (Without Docker)
-
-```bash
-# Install dependencies
+# 2. Install dependencies
 npm install
 
-# Initialize local database
+# 3. Initialize & seed SQLite database
 npx prisma db push
 npx tsx prisma/seed.ts
 
-# Start dev server
+# 4. Start development server
 npm run dev
 ```
-Open **[http://localhost:3000](http://localhost:3000)** in your browser.
+
+Open **[http://localhost:3000](http://localhost:3000)** in Google Chrome or Microsoft Edge for Web Speech API support.
+
+### Environment Variables (`.env`)
+
+| Variable | Required | Description |
+|---|---|---|
+| `DATABASE_URL` | Yes | SQLite path (default `file:./dev.db`) |
+| `GEMINI_API_KEY` | Optional | Enables Gemini Flash LLM parsing with offline rule-based fallback |
+| `GROQ_API_KEY` | Optional | Enables Groq Whisper server-side STT at `/api/transcribe` |
 
 ---
 
-## 🛠️ Architecture & Tech Stack
+## 🧪 Verification & Benchmarks
 
-| Layer | Technology | Zero-Config Fallback |
-|---|---|---|
-| **Frontend** | Next.js (App Router), React, Tailwind CSS | PWA-ready, mobile-first |
-| **Speech-to-Text** | Web Speech API (`hi-IN` / `en-IN`) | Optional: Groq Whisper / Wispr Flow |
-| **Parser** | Custom Rule-Based Engine (`src/lib/parser.ts`) | Optional: Gemini 2.0 Flash (`src/lib/ai-parser.ts`) |
-| **Database** | SQLite + Prisma ORM | Embedded zero-config file (`prisma/dev.db`) |
-| **Text-to-Speech** | Browser `SpeechSynthesis` API | Native Hindi voice audio feedback |
-| **Settlement** | WhatsApp `wa.me` deep links + UPI protocol | Free, universal compatibility |
+```bash
+# Type-check & production build
+npx tsc --noEmit
+npm run build
+
+# End-to-end bounded-context isolation & event-sourced API suite
+# (Set TEST_BASE_URL=http://localhost:3000 while server is running for live API + route tests)
+npx tsx scripts/test-isolation.ts
+
+# Feature & WhatsApp billing audit suite
+npx tsx scripts/test-all-features.ts
+
+# 125-utterance Indic NLP accuracy & latency benchmark
+npx tsx scripts/benchmark-suite.ts
+```
+
+- **Intent Accuracy:** 100.0% (125/125) across Hindi/Hinglish, Gujarati, Marathi, and English.
+- **Offline Parse Latency (p95):** < 1 ms local deterministic execution.
+
+---
+
+## 🛠️ Tech Stack
+
+| Layer | Technology |
+|---|---|
+| **Framework** | Next.js 16 (App Router, Turbopack), React 19, TypeScript 5 |
+| **Styling** | Tailwind CSS 4, Lucide Icons |
+| **Database & ORM** | SQLite + Prisma 6 (Bounded-Context Schema, Event-Sourced Balances) |
+| **Speech & Audio** | Web Speech API (`hi-IN`/`gu-IN`/`mr-IN`/`en-IN`), Web Audio API chimes, `SpeechSynthesis` TTS |
+| **NLP Engine** | Split Offline Rule-Based Indic Parsers + Optional Gemini 2.0 Flash |
+| **Payments & Sharing** | WhatsApp `wa.me` deep links + UPI `upi://pay` protocol |
 
 ---
 
 ## 📐 Project Structure
-```
+
+```text
 RozHisaab/
-├── docker-compose.yml          # One-command Docker run
-├── Dockerfile                  # Production Next.js container
+├── Dockerfile & docker-compose.yml     # Production container setup
 ├── prisma/
-│   ├── schema.prisma           # User, Vendor, Entry models
-│   └── seed.ts                 # Default Indian vendors & demo user
-├── src/
-│   ├── app/
-│   │   ├── page.tsx            # Main Voice Log screen (mic, today's feed)
-│   │   ├── ledger/page.tsx     # Monthly date-wise tally per vendor
-│   │   ├── settle/page.tsx     # WhatsApp bill generator & UPI cards
-│   │   ├── vendors/page.tsx    # Vendor rates & empty jar settings
-│   │   └── api/                # REST endpoints (parse, entries, settle, transcribe)
-│   ├── components/
-│   │   ├── MicButton.tsx       # Animated mic with ripple & live transcript
-│   │   ├── UndoToast.tsx       # 5-second undo toast
-│   │   └── KeyNoticeBanner.tsx # Zero-config transparency badge
-│   └── lib/
-│       ├── parser.ts           # Offline Hindi/Hinglish NLP parser
-│       ├── slang-map.ts        # Colloquial fraction & vendor vocabulary
-│       ├── speech.ts           # Web Speech API wrapper
-│       └── tts.ts              # Browser Hindi SpeechSynthesis
+│   ├── schema.prisma                   # Bounded-context Household & Vendor models
+│   └── seed.ts                         # Zero-config demo household, vendors, route & flats
+├── scripts/
+│   ├── test-isolation.ts               # 3-phase bounded-context & live API E2E suite
+│   ├── test-all-features.ts            # Feature & WhatsApp settlement audit suite
+│   └── benchmark-suite.ts              # 125-utterance Indic vernacular NLP benchmark
+└── src/
+    ├── app/
+    │   ├── (household)/household/      # Isolated Ghar workspace (/, /ledger, /settle, /settings)
+    │   ├── (vendor)/vendor/            # Isolated Vyapari workspace (/, /customers, /invoices, /settings)
+    │   ├── api/
+    │   │   ├── household/              # voice, entries, vendors, settle, profile
+    │   │   ├── vendor/                 # voice, customers, payments, profile
+    │   │   └── session/                # active workspace session pointer
+    │   └── page.tsx                    # Dynamic workspace redirect (/ -> /household or /vendor)
+    ├── components/
+    │   ├── household/                  # HouseholdContext & HouseholdNavbar
+    │   ├── vendor/                     # VendorContext & VendorNavbar
+    │   └── *.tsx                       # MicButton, AudioWaveform, Dashboards, CalendarModal
+    └── lib/
+        ├── nlp/                        # shared.ts, household-parser.ts, vendor-parser.ts
+        ├── ledger/calculator.ts        # Pure event-sourced balance & settlement math
+        ├── db/context.ts               # Bounded-context DB bootstrap helpers
+        ├── customer-match.ts           # Deterministic exact-flat & Indic phonetic matcher
+        ├── dates.ts                    # Timezone-safe Asia/Kolkata (IST) calendar helpers
+        └── persona.ts                  # Persona intent guards & trade metadata
 ```
 
 ---
 
 ## 📄 License
-MIT License. Built with ❤️ for Bharat by Kaushal Nandaniya.
+
+MIT License. Built for Bharat by Kaushal Nandaniya.

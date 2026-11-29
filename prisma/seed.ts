@@ -1,7 +1,12 @@
 import { PrismaClient } from '@prisma/client';
-import { normalizeFlat } from '../src/lib/customer-match';
 
 const prisma = new PrismaClient();
+
+// Self-contained flat normalizer so `prisma/seed.ts` runs inside slim Docker runner images without `src/`
+function normalizeFlatKey(value: string): string {
+  const match = value.toUpperCase().match(/(?:^|[^A-Z0-9])([A-Z])?\s*-?\s*(\d{1,4})(?![0-9])/);
+  return match ? `${match[1] || ''}${match[2]}` : value.trim().toUpperCase();
+}
 
 export async function seedDefaults() {
   // 1. Seed Household Bounded Context
@@ -145,7 +150,7 @@ export async function seedDefaults() {
   const seedUpToDay = Math.min(26, Math.max(1, currentDay - 1));
 
   for (const c of defaultCustomers) {
-    const normFlat = normalizeFlat(c.flatNumber) || c.flatNumber.toUpperCase();
+    const normFlat = normalizeFlatKey(c.flatNumber);
     let customer = await prisma.routeCustomer.findUnique({
       where: { routeId_normalizedFlat: { routeId: route.id, normalizedFlat: normFlat } },
     });
