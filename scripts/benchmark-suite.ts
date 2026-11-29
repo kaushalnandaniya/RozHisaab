@@ -288,21 +288,21 @@ async function runBenchmarkSuite() {
   // -------------------------------------------------------------
   console.log('\n[3/3] Benchmarking End-to-End Transactional Write & Settlement Pipeline...');
   
-  const user = await prisma.user.findFirst({ include: { vendors: true } });
-  if (user && user.vendors.length > 0) {
-    const defaultVendor = user.vendors[0];
+  const household = await prisma.household.findFirst({ include: { vendors: true } });
+  if (household && household.vendors.length > 0) {
+    const defaultVendor = household.vendors[0];
     const e2eLatencies: number[] = [];
     const E2E_ROUNDS = 50;
 
     for (let i = 0; i < E2E_ROUNDS; i++) {
       const t0 = performance.now();
       // 1. Parse
-      const parsed = parseRuleBased('Aaj 2 litre doodh liya aur 1 can paani');
+      parseRuleBased('Aaj 2 litre doodh liya aur 1 can paani', 'household');
       
       // 2. Transactional Write
-      const entry = await prisma.entry.create({
+      const entry = await prisma.doorstepEntry.create({
         data: {
-          userId: user.id,
+          householdId: household.id,
           vendorId: defaultVendor.id,
           entryDate: '2026-11-27',
           quantity: 2,
@@ -313,7 +313,7 @@ async function runBenchmarkSuite() {
       });
 
       // 3. WhatsApp Message Formulation
-      const msg = generateWhatsAppMessage({
+      generateWhatsAppMessage({
         vendorId: defaultVendor.id,
         vendorName: 'Amul Milk Dairy',
         displayName: 'Raju Bhaiya',
@@ -327,7 +327,7 @@ async function runBenchmarkSuite() {
       });
 
       // Cleanup test entry
-      await prisma.entry.delete({ where: { id: entry.id } });
+      await prisma.doorstepEntry.delete({ where: { id: entry.id } });
       const t1 = performance.now();
       e2eLatencies.push(t1 - t0);
     }

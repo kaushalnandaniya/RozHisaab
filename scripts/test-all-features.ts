@@ -120,28 +120,30 @@ async function runFullAuditSuite() {
   assert(Boolean(t14WaterVendor.deliveries?.[0]?.unit === 'cans'), '1.14c Water vendor delivery unit set to cans');
 
   // -------------------------------------------------------------
-  // TEST GROUP 2: DATABASE ENTITY PERSISTENCE & API LOGIC
+  // TEST GROUP 2: BOUNDED-CONTEXT DATABASE PERSISTENCE & EVENT-SOURCING
   // -------------------------------------------------------------
-  console.log('\n--- 2. Testing Database Operations & Entity Logic ---');
+  console.log('\n--- 2. Testing Bounded-Context Database Operations & Event-Sourced Balances ---');
 
-  // 2.1 User profile check
-  let user = await prisma.user.findFirst();
-  assert(Boolean(user), '2.1 User profile exists in database');
+  const household = await prisma.household.findFirst({ include: { members: true, vendors: true } });
+  assert(Boolean(household), '2.1 Household bounded context exists in database');
 
-  // 2.2 Adding new flat via add_customer logic
-  await prisma.customer.deleteMany({ where: { flatNumber: 'Flat 999' } });
-  const createdCust = await prisma.customer.create({
+  const route = await prisma.deliveryRoute.findFirst();
+  assert(Boolean(route), '2.1b Vendor DeliveryRoute exists in database');
+
+  // 2.2 Adding new flat on DeliveryRoute with normalizedFlat dedup key
+  await prisma.routeCustomer.deleteMany({ where: { routeId: route!.id, normalizedFlat: '999' } });
+  const createdCust = await prisma.routeCustomer.create({
     data: {
-      userId: user!.id,
+      routeId: route!.id,
       flatNumber: 'Flat 999',
+      normalizedFlat: '999',
       customerName: 'Test Verma Ji',
-      dailyQuantity: 1.5,
-      pendingBalance: 0
+      dailyQuantity: 1.5
     }
   });
-  assert(createdCust.pendingBalance === 0, '2.2 New customer created with 0 pending balance');
+  assert(createdCust.normalizedFlat === '999', '2.2 New RouteCustomer created with normalizedFlat=999');
 
-  // 2.3 Calendar Delivery Logging
+  // 2.3 Calendar Delivery Logging with rateApplied snapshot
   const delivery = await prisma.customerDelivery.create({
     data: {
       customerId: createdCust.id,
@@ -149,34 +151,40 @@ async function runFullAuditSuite() {
       quantity: 2,
       unit: 'litres',
       action: 'extra',
+      rateApplied: 68,
       amount: 136,
       notes: 'Extra delivery test'
     }
   });
-  assert(delivery.quantity === 2 && delivery.amount === 136, '2.3 Customer delivery row logged with correct amount');
+  assert(delivery.quantity === 2 && delivery.amount === 136 && delivery.rateApplied === 68, '2.3 CustomerDelivery logged with amount=136 and rateApplied=68');
 
-  // 2.4 Customer balance update & Mark as Paid (Clearing balance)
-  const updatedWithDue = await prisma.customer.update({
-    where: { id: createdCust.id },
-    data: { pendingBalance: 136 }
+  // 2.4 Event-sourced payment & balance clearing
+  const payment = await prisma.customerPayment.create({
+    data: {
+      customerId: createdCust.id,
+      amount: 136,
+      method: 'upi',
+      note: 'Full settlement test'
+    }
   });
-  assert(updatedWithDue.pendingBalance === 136, '2.4 Pending balance incremented to 136');
-
-  const cleared = await prisma.customer.update({
+  const custAfterPay = await prisma.routeCustomer.findUniqueOrThrow({
     where: { id: createdCust.id },
-    data: { pendingBalance: 0 }
+    include: { deliveries: true, payments: true }
   });
-  assert(cleared.pendingBalance === 0, '2.5 Mark as Paid successfully clears balance to 0 in database');
+  const billed = custAfterPay.deliveries.reduce((s, d) => s + d.amount, 0);
+  const paid = custAfterPay.payments.reduce((s, p) => s + p.amount, 0);
+  assert(billed === 136, '2.4 Event-sourced billed total equals 136');
+  assert(payment.amount === 136 && billed - paid === 0, '2.5 Event-sourced CustomerPayment clears pending balance to 0');
 
-  // Clean up test customer
-  await prisma.customer.delete({ where: { id: createdCust.id } });
+  // Clean up test customer (cascades deliveries & payments)
+  await prisma.routeCustomer.delete({ where: { id: createdCust.id } });
 
-  // 2.6 Household Entry creation & deletion
-  const milkVendor = await prisma.vendor.findFirst({ where: { category: 'milk' } });
+  // 2.6 Household DoorstepEntry creation & deletion
+  const milkVendor = await prisma.householdVendor.findFirst({ where: { householdId: household!.id, category: 'milk' } });
   if (milkVendor) {
-    const entry = await prisma.entry.create({
+    const entry = await prisma.doorstepEntry.create({
       data: {
-        userId: user!.id,
+        householdId: household!.id,
         vendorId: milkVendor.id,
         entryDate: '2026-11-27',
         quantity: 1.5,
@@ -187,11 +195,11 @@ async function runFullAuditSuite() {
         rawTranscript: 'Test entry'
       }
     });
-    assert(entry.amountCalculated === 102, '2.6 Entry logged for 1.5L milk (₹102)');
+    assert(entry.amountCalculated === 102, '2.6 DoorstepEntry logged for 1.5L milk (₹102)');
 
-    await prisma.entry.delete({ where: { id: entry.id } });
-    const checkDeleted = await prisma.entry.findUnique({ where: { id: entry.id } });
-    assert(checkDeleted === null, '2.7 Entry deleted/undone successfully');
+    await prisma.doorstepEntry.delete({ where: { id: entry.id } });
+    const checkDeleted = await prisma.doorstepEntry.findUnique({ where: { id: entry.id } });
+    assert(checkDeleted === null, '2.7 DoorstepEntry deleted/undone successfully');
   }
 
   // -------------------------------------------------------------
