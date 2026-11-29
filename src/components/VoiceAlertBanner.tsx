@@ -15,7 +15,8 @@ interface VoiceAlertBannerProps {
   alert: VoiceAlert | null;
   onDismiss: () => void;
   onRetry: () => void;
-  onManualOpen: () => void;
+  onManualOpen?: () => void;
+  manualLabel?: string;
 }
 
 export default function VoiceAlertBanner({
@@ -23,6 +24,7 @@ export default function VoiceAlertBanner({
   onDismiss,
   onRetry,
   onManualOpen,
+  manualLabel = 'Manual Theek Karein',
 }: VoiceAlertBannerProps) {
   if (!alert) return null;
 
@@ -71,13 +73,15 @@ export default function VoiceAlertBanner({
                 <span>Dobara Boliye (Retry Voice)</span>
               </button>
 
-              <button
-                onClick={onManualOpen}
-                className="bg-white hover:bg-slate-50 border border-amber-300 text-amber-950 text-xs font-bold px-3.5 py-1.5 rounded-xl shadow-2xs transition-all flex items-center gap-1.5"
-              >
-                <Edit3 className="w-3.5 h-3.5 text-amber-600" />
-                <span>Manual Theek Karein</span>
-              </button>
+              {onManualOpen && (
+                <button
+                  onClick={onManualOpen}
+                  className="bg-white hover:bg-slate-50 border border-amber-300 text-amber-950 text-xs font-bold px-3.5 py-1.5 rounded-xl shadow-2xs transition-all flex items-center gap-1.5"
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-amber-600" />
+                  <span>{manualLabel}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
