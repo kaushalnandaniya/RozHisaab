@@ -7,81 +7,176 @@ generator client {
   provider = "prisma-client-js"
 }
 
-model User {
-  id                 String     @id @default(uuid())
-  name               String     @default("Sharma Household")
-  language           String     @default("hi")
-  role               String     @default("household") // "household" or "vendor"
-  householdCode      String     @default("SHARMA-402")
-  activeMemberName   String     @default("Kaushal")
-  vendorBusinessName String?    @default("Raju Doodh Dairy")
-  vendorCategory     String?    @default("milk") // milk, water, laundry, tiffin
-  vendorRouteName    String?    @default("Gokuldham Heights - Tower A")
-  merchantUpiPhone   String?    @default("9876543210")
-  merchantRate       Float?     @default(68)
-  createdAt          DateTime   @default(now())
-  vendors            Vendor[]
-  entries            Entry[]
-  customers          Customer[]
-}
+// ============================================================================
+// WORKSPACE SESSION (Active Persona Pointer Only — Zero Domain Fields)
+// ============================================================================
 
-model Vendor {
-  id                String   @id @default(uuid())
-  userId            String
-  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  category          String   // milk, water, laundry, maid, tiffin, newspaper, custom
-  displayName       String   // e.g. Doodh Wala, Paani Wala
-  unit              String   // litres, cans, pieces, day, meals, copies
-  unitRate          Float    @default(0) // ₹ per unit
-  jarDepositBalance Int      @default(0) // empty jars tally for water
-  vendorPhone       String?
-  icon              String?  @default("🥛")
-  color             String?  @default("#3B82F6")
+model WorkspaceSession {
+  id                String   @id @default("default-session")
+  activePersona     String   @default("household") // "household" | "vendor"
+  activeHouseholdId String?
+  activeVendorBizId String?
+  activeRouteId     String?
+  language          String   @default("hi")
   createdAt         DateTime @default(now())
-  entries           Entry[]
+  updatedAt         DateTime @updatedAt
 }
 
-// For Vendor Mode: Customer list (e.g. Flat 402, Flat 501)
-model Customer {
-  id              String             @id @default(uuid())
-  userId          String
-  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  flatNumber      String             // e.g. "Flat 402", "B-104"
-  customerName    String             // e.g. "Sharma Ji", "Verma Ji"
-  phone           String?
-  dailyQuantity   Float              @default(1.0)
-  pendingBalance  Float              @default(0)
-  createdAt       DateTime           @default(now())
-  deliveries      CustomerDelivery[]
+// ============================================================================
+// BOUNDED CONTEXT 1: HOUSEHOLD (Ghar Ka Hisaab)
+// ============================================================================
+
+model Household {
+  id        String             @id @default(uuid())
+  name      String             @default("Sharma Household")
+  syncCode  String             @unique
+  createdAt DateTime           @default(now())
+  members   FamilyMember[]
+  vendors   HouseholdVendor[]
+  entries   DoorstepEntry[]
+  payments  HouseholdPayment[]
+}
+
+model FamilyMember {
+  id          String          @id @default(uuid())
+  householdId String
+  household   Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  name        String
+  isActive    Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+  entries     DoorstepEntry[]
+
+  @@unique([householdId, name])
+}
+
+model HouseholdVendor {
+  id                String             @id @default(uuid())
+  householdId       String
+  household         Household          @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  category          String             // milk, water, laundry, maid, tiffin, newspaper, car_wash, cook, driver, gardener, custom
+  displayName       String
+  unit              String             // litres, cans, pieces, day, meals, copies, month
+  unitRate          Float              @default(0)
+  jarDepositBalance Int                @default(0)
+  vendorPhone       String?
+  icon              String?            @default("🥛")
+  color             String?            @default("#3B82F6")
+  createdAt         DateTime           @default(now())
+  entries           DoorstepEntry[]
+  payments          HouseholdPayment[]
+
+  @@index([householdId, category])
+}
+
+model DoorstepEntry {
+  id               String          @id @default(uuid())
+  householdId      String
+  household        Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  vendorId         String
+  vendor           HouseholdVendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  memberId         String?
+  member           FamilyMember?   @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  loggedBy         String          @default("Self")
+  batchId          String?         // Shared across compound multi-item voice logs for atomic batch undo
+  entryDate        String          // YYYY-MM-DD (IST)
+  quantity         Float
+  unit             String
+  action           String          // received, given, absent, advance, returned, skipped
+  metadata         String?         // JSON: { emptyReturned, items, notes, advanceAmount }
+  amountCalculated Float           @default(0)
+  rawTranscript    String?
+  createdAt        DateTime        @default(now())
+
+  @@index([householdId, entryDate])
+  @@index([vendorId, entryDate])
+  @@index([batchId])
+}
+
+model HouseholdPayment {
+  id          String          @id @default(uuid())
+  householdId String
+  household   Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  vendorId    String
+  vendor      HouseholdVendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  month       String          // YYYY-MM
+  amount      Float
+  method      String          @default("upi") // upi, cash, bank
+  note        String?
+  paidAt      DateTime        @default(now())
+
+  @@index([vendorId, month])
+}
+
+// ============================================================================
+// BOUNDED CONTEXT 2: VENDOR / VYAPARI (Route Delivery & Event-Sourced Ledger)
+// ============================================================================
+
+model VendorBusiness {
+  id           String          @id @default(uuid())
+  businessName String          @default("Raju Doodh Dairy")
+  category     String          @default("milk") // milk, water, laundry, tiffin
+  defaultUnit  String          @default("litres")
+  unitRate     Float           @default(68)
+  upiPhone     String          @default("9876543210")
+  createdAt    DateTime        @default(now())
+  routes       DeliveryRoute[]
+}
+
+model DeliveryRoute {
+  id         String          @id @default(uuid())
+  businessId String
+  business   VendorBusiness  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name       String
+  isActive   Boolean         @default(true)
+  createdAt  DateTime        @default(now())
+  customers  RouteCustomer[]
+
+  @@index([businessId])
+}
+
+model RouteCustomer {
+  id             String             @id @default(uuid())
+  routeId        String
+  route          DeliveryRoute      @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  flatNumber     String             // Display: "Flat 402", "B-104"
+  normalizedFlat String             // Dedup key: "402", "B104"
+  customerName   String
+  phone          String?
+  dailyQuantity  Float              @default(0)
+  createdAt      DateTime           @default(now())
+  deliveries     CustomerDelivery[]
+  payments       CustomerPayment[]
+
+  @@unique([routeId, normalizedFlat])
+  @@index([routeId])
 }
 
 model CustomerDelivery {
-  id           String   @id @default(uuid())
+  id           String        @id @default(uuid())
   customerId   String
-  customer     Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  deliveryDate String   // YYYY-MM-DD
-  quantity     Float    @default(0)
-  unit         String   @default("litres")
-  action       String   @default("received") // received, absent, extra
-  amount       Float    @default(0)
+  customer     RouteCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  batchId      String?       // Shared across multi-flat voice batches for atomic undo
+  deliveryDate String        // YYYY-MM-DD (IST)
+  quantity     Float         @default(0)
+  unit         String        @default("litres")
+  action       String        @default("received") // received, absent, extra
+  rateApplied  Float         @default(68) // Snapshot of unitRate at time of delivery
+  amount       Float         @default(0)
   notes        String?
-  createdAt    DateTime @default(now())
+  createdAt    DateTime      @default(now())
+
+  @@index([customerId, deliveryDate])
+  @@index([batchId])
 }
 
-model Entry {
-  id               String   @id @default(uuid())
-  userId           String
-  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  vendorId         String
-  vendor           Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
-  entryDate        String   // YYYY-MM-DD
-  quantity         Float
-  unit             String
-  action           String   // received, given, absent, advance, returned, skipped
-  metadata         String?  // JSON stringified for items, notes, emptyReturned
-  amountCalculated Float    @default(0)
-  rawTranscript    String?
-  loggedBy         String?  @default("Self") // "Mummy", "Kaushal", "Papa"
-  customerFlat     String?  // If logged in vendor mode
-  createdAt        DateTime @default(now())
+model CustomerPayment {
+  id         String        @id @default(uuid())
+  customerId String
+  customer   RouteCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  amount     Float
+  method     String        @default("upi") // upi, cash, bank
+  note       String?
+  paidAt     DateTime      @default(now())
+
+  @@index([customerId])
 }
