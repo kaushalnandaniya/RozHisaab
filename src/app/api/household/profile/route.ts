@@ -4,8 +4,9 @@ import { DEFAULT_HOUSEHOLD_VENDORS, getActiveHousehold, getWorkspaceSession } fr
 
 export async function GET() {
   try {
-    const { household, members, activeMember } = await getActiveHousehold();
+    const { session, household, members, activeMember } = await getActiveHousehold();
     return NextResponse.json({
+      account: session.account,
       household: {
         id: household.id,
         name: household.name,
@@ -51,6 +52,7 @@ export async function PUT(req: NextRequest) {
       const joined = await getActiveHousehold();
       return NextResponse.json({
         success: true,
+        account: joined.session.account,
         household: { id: joined.household.id, name: joined.household.name, syncCode: joined.household.syncCode },
         members: joined.members,
         activeMember: joined.activeMember,
@@ -157,6 +159,7 @@ export async function PUT(req: NextRequest) {
     const refreshed = await getActiveHousehold();
     return NextResponse.json({
       success: true,
+      account: refreshed.session.account,
       household: {
         id: refreshed.household.id,
         name: refreshed.household.name,

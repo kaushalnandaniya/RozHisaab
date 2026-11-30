@@ -5,7 +5,7 @@ import { tradeMeta } from '@/lib/persona';
 
 export async function GET() {
   try {
-    const { business, routes, activeRoute, trade } = await getActiveVendorContext();
+    const { session, business, routes, activeRoute, trade } = await getActiveVendorContext();
     const counts = await prisma.routeCustomer.groupBy({
       by: ['routeId'],
       where: { routeId: { in: routes.map((r) => r.id) } },
@@ -14,6 +14,7 @@ export async function GET() {
     const countMap = new Map(counts.map((c) => [c.routeId, c._count.id]));
 
     return NextResponse.json({
+      account: session.account,
       business: {
         id: business.id,
         businessName: business.businessName,
@@ -138,6 +139,7 @@ export async function PUT(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      account: refreshed.session.account,
       business: {
         id: refreshed.business.id,
         businessName: refreshed.business.businessName,

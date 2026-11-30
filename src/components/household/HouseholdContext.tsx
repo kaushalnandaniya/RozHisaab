@@ -15,7 +15,14 @@ export interface FamilyMemberInfo {
   isActive: boolean;
 }
 
+export interface AccountSummary {
+  id: string;
+  identifier: string;
+  displayName: string;
+}
+
 interface HouseholdContextValue {
+  account: AccountSummary | null;
   household: HouseholdInfo;
   members: FamilyMemberInfo[];
   activeMember: FamilyMemberInfo;
@@ -26,6 +33,7 @@ interface HouseholdContextValue {
   removeMember: (memberId: string) => Promise<void>;
   updateHousehold: (patch: { name?: string; syncCode?: string; joinSyncCode?: string; selectedServices?: string[] }) => Promise<{ ok: boolean; error?: string }>;
   switchToVendor: () => Promise<void>;
+  logout: () => Promise<void>;
 }
 
 const DEFAULT_HOUSEHOLD: HouseholdInfo = {
@@ -44,12 +52,14 @@ const HouseholdContext = createContext<HouseholdContextValue | null>(null);
 
 export function HouseholdProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const [account, setAccount] = useState<AccountSummary | null>(null);
   const [household, setHousehold] = useState<HouseholdInfo>(DEFAULT_HOUSEHOLD);
   const [members, setMembers] = useState<FamilyMemberInfo[]>([DEFAULT_MEMBER]);
   const [activeMember, setActiveMember] = useState<FamilyMemberInfo>(DEFAULT_MEMBER);
   const [loading, setLoading] = useState(true);
 
   const applyPayload = useCallback((data: any) => {
+    if (data && 'account' in data) setAccount(data.account || null);
     if (data?.household) setHousehold(data.household);
     if (Array.isArray(data?.members) && data.members.length > 0) setMembers(data.members);
     if (data?.activeMember) setActiveMember(data.activeMember);
@@ -135,9 +145,17 @@ export function HouseholdProvider({ children }: { children: React.ReactNode }) {
     }
   }, [router]);
 
+  const logout = useCallback(async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    setAccount(null);
+    router.push('/login');
+    router.refresh();
+  }, [router]);
+
   return (
     <HouseholdContext.Provider
       value={{
+        account,
         household,
         members,
         activeMember,
@@ -148,6 +166,7 @@ export function HouseholdProvider({ children }: { children: React.ReactNode }) {
         removeMember,
         updateHousehold,
         switchToVendor,
+        logout,
       }}
     >
       {children}

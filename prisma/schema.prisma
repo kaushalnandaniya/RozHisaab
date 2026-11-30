@@ -8,11 +8,22 @@ generator client {
 }
 
 // ============================================================================
-// WORKSPACE SESSION (Active Persona Pointer Only — Zero Domain Fields)
+// MULTI-USER AUTHENTICATION & WORKSPACE SESSION
 // ============================================================================
 
+model Account {
+  id           String            @id @default(uuid())
+  identifier   String            @unique // email or 10-digit mobile number
+  displayName  String
+  passwordHash String            // scrypt salt:derivedKey
+  createdAt    DateTime          @default(now())
+  session      WorkspaceSession?
+}
+
 model WorkspaceSession {
-  id                String   @id @default("default-session")
+  id                String   @id @default(uuid())
+  accountId         String?  @unique
+  account           Account? @relation(fields: [accountId], references: [id], onDelete: Cascade)
   activePersona     String   @default("household") // "household" | "vendor"
   activeHouseholdId String?
   activeVendorBizId String?
@@ -78,6 +89,7 @@ model DoorstepEntry {
   member           FamilyMember?   @relation(fields: [memberId], references: [id], onDelete: SetNull)
   loggedBy         String          @default("Self")
   batchId          String?         // Shared across compound multi-item voice logs for atomic batch undo
+  linkedDeliveryId String?         @unique // Prevents duplicate household entries when confirming a linked vendor delivery
   entryDate        String          // YYYY-MM-DD (IST)
   quantity         Float
   unit             String
@@ -135,38 +147,44 @@ model DeliveryRoute {
 }
 
 model RouteCustomer {
-  id             String             @id @default(uuid())
-  routeId        String
-  route          DeliveryRoute      @relation(fields: [routeId], references: [id], onDelete: Cascade)
-  flatNumber     String             // Display: "Flat 402", "B-104"
-  normalizedFlat String             // Dedup key: "402", "B104"
-  customerName   String
-  phone          String?
-  dailyQuantity  Float              @default(0)
-  createdAt      DateTime           @default(now())
-  deliveries     CustomerDelivery[]
-  payments       CustomerPayment[]
+  id                  String             @id @default(uuid())
+  routeId             String
+  route               DeliveryRoute      @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  flatNumber          String             // Display: "Flat 402", "B-104"
+  normalizedFlat      String             // Dedup key: "402", "B104"
+  customerName        String
+  phone               String?
+  dailyQuantity       Float              @default(0)
+  linkedHouseholdCode String?            // Optional 2-sided opt-in link to a Household.syncCode (e.g. "SHARMA-402")
+  createdAt           DateTime           @default(now())
+  deliveries          CustomerDelivery[]
+  payments            CustomerPayment[]
 
   @@unique([routeId, normalizedFlat])
   @@index([routeId])
+  @@index([linkedHouseholdCode])
 }
 
 model CustomerDelivery {
-  id           String        @id @default(uuid())
-  customerId   String
-  customer     RouteCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  batchId      String?       // Shared across multi-flat voice batches for atomic undo
-  deliveryDate String        // YYYY-MM-DD (IST)
-  quantity     Float         @default(0)
-  unit         String        @default("litres")
-  action       String        @default("received") // received, absent, extra
-  rateApplied  Float         @default(68) // Snapshot of unitRate at time of delivery
-  amount       Float         @default(0)
-  notes        String?
-  createdAt    DateTime      @default(now())
+  id                 String        @id @default(uuid())
+  customerId         String
+  customer           RouteCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  batchId            String?       // Shared across multi-flat voice/bulk runs for atomic undo
+  deliveryDate       String        // YYYY-MM-DD (IST)
+  quantity           Float         @default(0)
+  unit               String        @default("litres")
+  action             String        @default("received") // received, absent, extra
+  rateApplied        Float         @default(68) // Snapshot of unitRate at time of delivery
+  amount             Float         @default(0)
+  notes              String?
+  confirmationStatus String        @default("unlinked") // unlinked | pending | confirmed | disputed
+  disputeNote        String?
+  confirmedAt        DateTime?
+  createdAt          DateTime      @default(now())
 
   @@index([customerId, deliveryDate])
   @@index([batchId])
+  @@index([confirmationStatus])
 }
 
 model CustomerPayment {

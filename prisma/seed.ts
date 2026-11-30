@@ -132,10 +132,10 @@ export async function seedDefaults() {
   }
 
   const defaultCustomers = [
-    { flatNumber: 'Flat 402', customerName: 'Sharma Ji', phone: '9876543210', dailyQuantity: 1.5 },
-    { flatNumber: 'Flat 501', customerName: 'Verma Ji', phone: '9876543222', dailyQuantity: 2.0 },
-    { flatNumber: 'Flat 104', customerName: 'Patel Ji', phone: '9876543233', dailyQuantity: 1.0 },
-    { flatNumber: 'Flat 302', customerName: 'Gupta Ji', phone: '9876543244', dailyQuantity: 1.5 },
+    { flatNumber: 'Flat 402', customerName: 'Sharma Ji', phone: '9876543210', dailyQuantity: 1.5, linkedHouseholdCode: 'SHARMA-402' },
+    { flatNumber: 'Flat 501', customerName: 'Verma Ji', phone: '9876543222', dailyQuantity: 2.0, linkedHouseholdCode: null },
+    { flatNumber: 'Flat 104', customerName: 'Patel Ji', phone: '9876543233', dailyQuantity: 1.0, linkedHouseholdCode: null },
+    { flatNumber: 'Flat 302', customerName: 'Gupta Ji', phone: '9876543244', dailyQuantity: 1.5, linkedHouseholdCode: null },
   ];
 
   // Seed deliveries for the current IST month (days 1..min(26, todayDay - 1)) so balances are 100% event-sourced!
@@ -164,6 +164,7 @@ export async function seedDefaults() {
           customerName: c.customerName,
           phone: c.phone,
           dailyQuantity: c.dailyQuantity,
+          linkedHouseholdCode: c.linkedHouseholdCode,
         },
       });
     }

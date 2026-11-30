@@ -1,10 +1,15 @@
 /**
- * Bounded-Context Database Access Helpers.
+ * Multi-User & Bounded-Context Database Access Helpers.
  *
- * Strictly separates Household DB queries from Vendor DB queries while
- * guaranteeing a valid zero-config default workspace even on a fresh database.
+ * Strictly isolates:
+ *  1. Different authenticated Accounts (each Account gets its own WorkspaceSession,
+ *     Household, and VendorBusiness — never bleeding into another user's records).
+ *  2. Household vs Vendor bounded contexts within each Account.
+ *  3. Zero-config guest/demo mode (`default-session`) when unauthenticated.
  */
+import { randomBytes } from 'crypto';
 import { prisma } from '@/lib/prisma';
+import { getCurrentAccountId } from '@/lib/auth';
 import { normalizePersona, Persona, tradeMeta } from '@/lib/persona';
 
 export const DEFAULT_HOUSEHOLD_VENDORS: Record<
@@ -21,8 +26,89 @@ export const DEFAULT_HOUSEHOLD_VENDORS: Record<
 
 const DEFAULT_MEMBERS = ['Kaushal', 'Mummy', 'Papa', 'Sister', 'Grandpa'];
 
-/** Returns or initializes the singleton workspace session pointer. */
+function generateUniqueSyncCode(prefix: string = 'HOME'): string {
+  const clean = prefix.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6) || 'HOME';
+  const suffix = randomBytes(2).toString('hex').toUpperCase();
+  return `${clean}-${suffix}`;
+}
+
+/**
+ * Provisions a fresh isolated Household + VendorBusiness + WorkspaceSession
+ * for a newly registered Account.
+ */
+export async function provisionAccountWorkspace(account: { id: string; displayName: string }) {
+  const syncCode = generateUniqueSyncCode(account.displayName);
+
+  const household = await prisma.household.create({
+    data: {
+      name: `${account.displayName}'s Household`,
+      syncCode,
+      members: {
+        create: [{ name: account.displayName, isActive: true }],
+      },
+      vendors: {
+        create: ['milk', 'water', 'laundry', 'maid', 'tiffin'].map((cat) => ({
+          category: cat,
+          displayName: DEFAULT_HOUSEHOLD_VENDORS[cat].displayName,
+          unit: DEFAULT_HOUSEHOLD_VENDORS[cat].unit,
+          unitRate: DEFAULT_HOUSEHOLD_VENDORS[cat].unitRate,
+          jarDepositBalance: 0,
+          icon: DEFAULT_HOUSEHOLD_VENDORS[cat].icon,
+          color: DEFAULT_HOUSEHOLD_VENDORS[cat].color,
+        })),
+      },
+    },
+  });
+
+  const business = await prisma.vendorBusiness.create({
+    data: {
+      businessName: `${account.displayName} Dairy`,
+      category: 'milk',
+      defaultUnit: 'litres',
+      unitRate: 68,
+      upiPhone: '9876543210',
+      routes: {
+        create: { name: 'Main Delivery Route', isActive: true },
+      },
+    },
+    include: { routes: true },
+  });
+
+  return prisma.workspaceSession.create({
+    data: {
+      accountId: account.id,
+      activePersona: 'household',
+      activeHouseholdId: household.id,
+      activeVendorBizId: business.id,
+      activeRouteId: business.routes[0]?.id ?? null,
+      language: 'hi',
+    },
+  });
+}
+
+/**
+ * Resolves the active WorkspaceSession for the authenticated Account
+ * (or the zero-config `default-session` demo workspace when unauthenticated).
+ */
 export async function getWorkspaceSession() {
+  const accountId = await getCurrentAccountId();
+
+  if (accountId) {
+    const account = await prisma.account.findUnique({
+      where: { id: accountId },
+      include: { session: true },
+    });
+    if (account) {
+      const session = account.session || (await provisionAccountWorkspace(account));
+      return {
+        ...session,
+        activePersona: normalizePersona(session.activePersona) as Persona,
+        account: { id: account.id, identifier: account.identifier, displayName: account.displayName },
+      };
+    }
+  }
+
+  // Zero-config guest/demo workspace
   let session = await prisma.workspaceSession.findUnique({
     where: { id: 'default-session' },
   });
@@ -40,12 +126,13 @@ export async function getWorkspaceSession() {
   return {
     ...session,
     activePersona: normalizePersona(session.activePersona) as Persona,
+    account: null as { id: string; identifier: string; displayName: string } | null,
   };
 }
 
 /**
- * Resolves the active Household context (Household + FamilyMembers + activeMember).
- * Strictly isolated from VendorBusiness / DeliveryRoute / RouteCustomer.
+ * Resolves the active Household context for the current session.
+ * Authenticated accounts ONLY ever resolve their own Household (or one they joined by syncCode).
  */
 export async function getActiveHousehold() {
   const session = await getWorkspaceSession();
@@ -57,23 +144,25 @@ export async function getActiveHousehold() {
       })
     : null;
 
-  if (!household) {
+  // Demo workspace may attach to the seeded SHARMA-402 household; authenticated accounts create their own
+  if (!household && !session.accountId) {
     household = await prisma.household.findFirst({
+      where: { syncCode: 'SHARMA-402' },
       include: { members: { orderBy: { createdAt: 'asc' } } },
-      orderBy: { createdAt: 'asc' },
     });
   }
 
   if (!household) {
+    const isDemo = !session.accountId;
+    const syncCode = isDemo ? 'SHARMA-402' : generateUniqueSyncCode(session.account?.displayName || 'HOME');
     household = await prisma.household.create({
       data: {
-        name: 'Sharma Household',
-        syncCode: 'SHARMA-402',
+        name: isDemo ? 'Sharma Household' : `${session.account?.displayName || 'My'}'s Household`,
+        syncCode,
         members: {
-          create: DEFAULT_MEMBERS.map((name, idx) => ({
-            name,
-            isActive: idx === 0,
-          })),
+          create: isDemo
+            ? DEFAULT_MEMBERS.map((name, idx) => ({ name, isActive: idx === 0 }))
+            : [{ name: session.account?.displayName || 'Owner', isActive: true }],
         },
         vendors: {
           create: ['milk', 'water', 'laundry', 'maid', 'tiffin'].map((cat) => ({
@@ -81,8 +170,8 @@ export async function getActiveHousehold() {
             displayName: DEFAULT_HOUSEHOLD_VENDORS[cat].displayName,
             unit: DEFAULT_HOUSEHOLD_VENDORS[cat].unit,
             unitRate: DEFAULT_HOUSEHOLD_VENDORS[cat].unitRate,
-            jarDepositBalance: DEFAULT_HOUSEHOLD_VENDORS[cat].jarDepositBalance ?? 0,
-            vendorPhone: DEFAULT_HOUSEHOLD_VENDORS[cat].vendorPhone ?? null,
+            jarDepositBalance: isDemo ? (DEFAULT_HOUSEHOLD_VENDORS[cat].jarDepositBalance ?? 0) : 0,
+            vendorPhone: isDemo ? (DEFAULT_HOUSEHOLD_VENDORS[cat].vendorPhone ?? null) : null,
             icon: DEFAULT_HOUSEHOLD_VENDORS[cat].icon,
             color: DEFAULT_HOUSEHOLD_VENDORS[cat].color,
           })),
@@ -99,21 +188,20 @@ export async function getActiveHousehold() {
     });
   }
 
-  // Ensure at least one active member exists
   let activeMember = household.members.find((m) => m.isActive) || household.members[0];
   if (!activeMember) {
     activeMember = await prisma.familyMember.create({
-      data: { householdId: household.id, name: 'Kaushal', isActive: true },
+      data: { householdId: household.id, name: session.account?.displayName || 'Kaushal', isActive: true },
     });
     household.members.push(activeMember);
   }
 
-  return { household, members: household.members, activeMember };
+  return { session, household, members: household.members, activeMember };
 }
 
 /**
- * Resolves the active VendorBusiness + DeliveryRoutes + activeRoute.
- * Strictly isolated from Household / FamilyMember / HouseholdVendor / DoorstepEntry.
+ * Resolves the active VendorBusiness + DeliveryRoutes + activeRoute for the current session.
+ * Authenticated accounts ONLY ever resolve their own VendorBusiness.
  */
 export async function getActiveVendorContext(requestedRouteId?: string | null) {
   const session = await getWorkspaceSession();
@@ -125,7 +213,7 @@ export async function getActiveVendorContext(requestedRouteId?: string | null) {
       })
     : null;
 
-  if (!business) {
+  if (!business && !session.accountId) {
     business = await prisma.vendorBusiness.findFirst({
       include: { routes: { orderBy: { createdAt: 'asc' } } },
       orderBy: { createdAt: 'asc' },
@@ -133,16 +221,17 @@ export async function getActiveVendorContext(requestedRouteId?: string | null) {
   }
 
   if (!business) {
+    const isDemo = !session.accountId;
     business = await prisma.vendorBusiness.create({
       data: {
-        businessName: 'Raju Doodh Dairy',
+        businessName: isDemo ? 'Raju Doodh Dairy' : `${session.account?.displayName || 'My'} Dairy`,
         category: 'milk',
         defaultUnit: 'litres',
         unitRate: 68,
         upiPhone: '9876543210',
         routes: {
           create: {
-            name: 'Gokuldham Heights - Tower A',
+            name: isDemo ? 'Gokuldham Heights - Tower A' : 'Main Delivery Route',
             isActive: true,
           },
         },
@@ -178,5 +267,5 @@ export async function getActiveVendorContext(requestedRouteId?: string | null) {
 
   const trade = tradeMeta(business.category);
 
-  return { business, routes, activeRoute, trade };
+  return { session, business, routes, activeRoute, trade };
 }

@@ -20,7 +20,14 @@ export interface DeliveryRouteInfo {
   customerCount?: number;
 }
 
+export interface AccountSummary {
+  id: string;
+  identifier: string;
+  displayName: string;
+}
+
 interface VendorContextValue {
+  account: AccountSummary | null;
   business: VendorBusinessInfo;
   routes: DeliveryRouteInfo[];
   activeRoute: DeliveryRouteInfo;
@@ -39,6 +46,7 @@ interface VendorContextValue {
   }) => Promise<void>;
   switchRoute: (routeId: string) => Promise<void>;
   switchToHousehold: () => Promise<void>;
+  logout: () => Promise<void>;
 }
 
 const DEFAULT_BUSINESS: VendorBusinessInfo = {
@@ -61,12 +69,14 @@ const VendorContext = createContext<VendorContextValue | null>(null);
 
 export function VendorProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const [account, setAccount] = useState<AccountSummary | null>(null);
   const [business, setBusiness] = useState<VendorBusinessInfo>(DEFAULT_BUSINESS);
   const [routes, setRoutes] = useState<DeliveryRouteInfo[]>([DEFAULT_ROUTE]);
   const [activeRoute, setActiveRoute] = useState<DeliveryRouteInfo>(DEFAULT_ROUTE);
   const [loading, setLoading] = useState(true);
 
   const applyPayload = useCallback((data: any) => {
+    if (data && 'account' in data) setAccount(data.account || null);
     if (data?.business) setBusiness(data.business);
     if (Array.isArray(data?.routes) && data.routes.length > 0) setRoutes(data.routes);
     if (data?.activeRoute) setActiveRoute(data.activeRoute);
@@ -126,11 +136,19 @@ export function VendorProvider({ children }: { children: React.ReactNode }) {
     }
   }, [router]);
 
+  const logout = useCallback(async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    setAccount(null);
+    router.push('/login');
+    router.refresh();
+  }, [router]);
+
   const trade = tradeMeta(business.category);
 
   return (
     <VendorContext.Provider
       value={{
+        account,
         business,
         routes,
         activeRoute,
@@ -140,6 +158,7 @@ export function VendorProvider({ children }: { children: React.ReactNode }) {
         updateVendor,
         switchRoute,
         switchToHousehold,
+        logout,
       }}
     >
       {children}

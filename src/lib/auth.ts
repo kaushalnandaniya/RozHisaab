@@ -1,0 +1,101 @@
+/**
+ * Zero-dependency Multi-User Authentication & Signed Session Cookies.
+ *
+ * Uses Node's built-in `crypto.scryptSync` for salted password hashing and
+ * HMAC-SHA256 signed HTTP-only cookies so multi-user isolation works out of
+ * the box in local dev, Docker, and cloud production without third-party keys.
+ */
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'crypto';
+import { cookies } from 'next/headers';
+import type { NextRequest, NextResponse } from 'next/server';
+
+export const SESSION_COOKIE_NAME = 'rozhisaab_session';
+const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 days
+
+function getSigningSecret(): string {
+  return process.env.AUTH_SECRET || process.env.DATABASE_URL || 'rozhisaab-local-dev-secret-v1';
+}
+
+export function hashPassword(password: string): string {
+  const salt = randomBytes(16).toString('hex');
+  const derived = scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export function verifyPassword(password: string, storedHash: string): boolean {
+  const [salt, keyHex] = storedHash.split(':');
+  if (!salt || !keyHex) return false;
+  const derived = scryptSync(password, salt, 64);
+  const storedBuf = Buffer.from(keyHex, 'hex');
+  if (derived.length !== storedBuf.length) return false;
+  return timingSafeEqual(derived, storedBuf);
+}
+
+export function signSessionToken(accountId: string): string {
+  const issuedAt = Math.floor(Date.now() / 1000).toString(36);
+  const payload = `${accountId}.${issuedAt}`;
+  const sig = createHmac('sha256', getSigningSecret()).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+export function verifySessionToken(token: string | undefined | null): string | null {
+  if (!token) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [accountId, issuedAt, providedSig] = parts;
+  if (!accountId || !issuedAt || !providedSig) return null;
+
+  const expectedSig = createHmac('sha256', getSigningSecret())
+    .update(`${accountId}.${issuedAt}`)
+    .digest('base64url');
+
+  const a = Buffer.from(providedSig);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  return accountId;
+}
+
+/**
+ * Reads the authenticated Account ID from Next.js request cookies.
+ * Returns `null` for unauthenticated guest/demo sessions or outside a request context.
+ */
+export async function getCurrentAccountId(): Promise<string | null> {
+  try {
+    const store = await cookies();
+    const token = store.get(SESSION_COOKIE_NAME)?.value;
+    return verifySessionToken(token);
+  } catch {
+    return null;
+  }
+}
+
+function shouldUseSecureCookie(req?: NextRequest): boolean {
+  if (process.env.COOKIE_SECURE === 'true') return true;
+  if (process.env.COOKIE_SECURE === 'false') return false;
+  if (req) {
+    const forwardedProto = req.headers.get('x-forwarded-proto');
+    if (forwardedProto) return forwardedProto.split(',')[0].trim() === 'https';
+    return req.url.startsWith('https://');
+  }
+  return false;
+}
+
+export function attachSessionCookie(res: NextResponse, accountId: string, req?: NextRequest): void {
+  res.cookies.set(SESSION_COOKIE_NAME, signSessionToken(accountId), {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: shouldUseSecureCookie(req),
+    path: '/',
+    maxAge: SESSION_MAX_AGE_SECONDS,
+  });
+}
+
+export function clearSessionCookie(res: NextResponse, req?: NextRequest): void {
+  res.cookies.set(SESSION_COOKIE_NAME, '', {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: shouldUseSecureCookie(req),
+    path: '/',
+    maxAge: 0,
+  });
+}

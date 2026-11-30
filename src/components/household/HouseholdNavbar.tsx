@@ -13,7 +13,9 @@ import {
   Check,
   Store,
   Home,
-  UserCheck
+  UserCheck,
+  LogIn,
+  LogOut
 } from 'lucide-react';
 import { playSuccessChime } from '@/lib/chime';
 import { useHousehold } from './HouseholdContext';
@@ -27,7 +29,7 @@ const HOUSEHOLD_NAV = [
 
 export default function HouseholdNavbar() {
   const pathname = usePathname();
-  const { household, members, activeMember, switchMember, switchToVendor } = useHousehold();
+  const { account, household, members, activeMember, switchMember, switchToVendor, logout } = useHousehold();
   const [copied, setCopied] = useState(false);
   const [showMemberModal, setShowMemberModal] = useState(false);
 
@@ -132,6 +134,27 @@ export default function HouseholdNavbar() {
                 {copied ? <Check className="w-3 h-3 text-emerald-600" /> : <Share2 className="w-3 h-3 text-blue-400" />}
               </button>
             </div>
+
+            {/* Account / Sign In Pill */}
+            {account ? (
+              <button
+                onClick={() => logout()}
+                className="flex items-center gap-1.5 bg-slate-100 hover:bg-rose-50 hover:text-rose-700 border border-slate-200 px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-700 transition-all"
+                title={`Signed in as ${account.displayName} (${account.identifier}) — Click to sign out`}
+              >
+                <span className="max-w-[80px] truncate">{account.displayName}</span>
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <Link
+                href="/login"
+                className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition-all"
+                title="Currently in Demo Mode — Sign in for your private workspace"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Sign In</span>
+              </Link>
+            )}
           </div>
         </div>
       </header>
@@ -165,6 +188,22 @@ export default function HouseholdNavbar() {
             <span>{household.syncCode}</span>
             {copied ? <Check className="w-3 h-3 text-emerald-600" /> : <Share2 className="w-3 h-3 text-blue-400" />}
           </button>
+          {account ? (
+            <button
+              onClick={() => logout()}
+              className="p-1.5 rounded-lg bg-slate-100 text-slate-600 hover:text-rose-600"
+              title={`Sign out (${account.displayName})`}
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
+          ) : (
+            <Link
+              href="/login"
+              className="text-[11px] font-bold bg-slate-900 text-white px-2 py-1 rounded-lg flex items-center gap-1"
+            >
+              <LogIn className="w-3 h-3" />
+            </Link>
+          )}
         </div>
       </div>
 

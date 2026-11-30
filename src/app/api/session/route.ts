@@ -22,14 +22,13 @@ export async function PUT(req: NextRequest) {
     if (body.activePersona !== undefined) {
       data.activePersona = normalizePersona(body.activePersona);
     }
-    if (typeof body.activeHouseholdId === 'string') {
-      data.activeHouseholdId = body.activeHouseholdId;
-    }
-    if (typeof body.activeVendorBizId === 'string') {
-      data.activeVendorBizId = body.activeVendorBizId;
-    }
-    if (typeof body.activeRouteId === 'string') {
-      data.activeRouteId = body.activeRouteId;
+    if (typeof body.activeRouteId === 'string' && session.activeVendorBizId) {
+      const ownedRoute = await prisma.deliveryRoute.findFirst({
+        where: { id: body.activeRouteId, businessId: session.activeVendorBizId },
+      });
+      if (ownedRoute) {
+        data.activeRouteId = ownedRoute.id;
+      }
     }
     if (typeof body.language === 'string' && body.language.trim()) {
       data.language = body.language.trim();
