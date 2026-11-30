@@ -1,16 +1,44 @@
 {
   "name": "RozHisaab - Voice Doorstep Ledger",
   "short_name": "RozHisaab",
-  "description": "Voice-first daily doorstep ledger for Indian homes",
+  "description": "Voice-first daily doorstep ledger for Indian homes and delivery vendors",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "portrait-primary",
   "background_color": "#ffffff",
   "theme_color": "#2563EB",
   "icons": [
     {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
       "src": "/favicon.ico",
       "sizes": "64x64 32x32 24x24 16x16",
       "type": "image/x-icon"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Ghar Ka Hisaab (Household)",
+      "short_name": "Ghar",
+      "url": "/household",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Vyapari Console (Vendor)",
+      "short_name": "Vyapari",
+      "url": "/vendor",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

@@ -20,6 +20,8 @@ export async function POST(req: NextRequest) {
 
     const formData = await req.formData();
     const audioFile = formData.get('audio') as File;
+    const rawLang = typeof formData.get('language') === 'string' ? String(formData.get('language')).slice(0, 2).toLowerCase() : 'hi';
+    const langCode = ['hi', 'gu', 'mr', 'en'].includes(rawLang) ? rawLang : 'hi';
     if (!audioFile) {
       return NextResponse.json({ error: 'Missing audio file' }, { status: 400 });
     }
@@ -29,7 +31,7 @@ export async function POST(req: NextRequest) {
       const groqFormData = new FormData();
       groqFormData.append('file', audioFile);
       groqFormData.append('model', 'whisper-large-v3-turbo');
-      groqFormData.append('language', 'hi');
+      groqFormData.append('language', langCode);
 
       const response = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
         method: 'POST',

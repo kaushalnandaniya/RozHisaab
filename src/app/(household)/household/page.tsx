@@ -2,15 +2,16 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import HouseholdDashboard from '@/components/HouseholdDashboard';
+import HouseholdDashboard, { VendorConfirmationItem } from '@/components/HouseholdDashboard';
 import VoiceAlertBanner, { VoiceAlert } from '@/components/VoiceAlertBanner';
 import UndoToast from '@/components/UndoToast';
 import { useHousehold } from '@/components/household/HouseholdContext';
 import { speakHindi } from '@/lib/tts';
 import { playSuccessChime, playWarningChime, playUndoChime } from '@/lib/chime';
 import { shiftISODate, todayISO } from '@/lib/dates';
+import { enqueueVoiceCommand, flushVoiceQueue, getQueuedVoiceCommands } from '@/lib/offline-queue';
 import confetti from 'canvas-confetti';
-import { X } from 'lucide-react';
+import { X, WifiOff, RefreshCw } from 'lucide-react';
 
 interface Entry {
   id: string;
@@ -46,6 +47,8 @@ export default function HouseholdHomePage() {
 
   const [entries, setEntries] = useState<Entry[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [confirmations, setConfirmations] = useState<VendorConfirmationItem[]>([]);
+  const [confirmBusyId, setConfirmBusyId] = useState<string | null>(null);
   const [totalToday, setTotalToday] = useState(0);
   const [selectedDate, setSelectedDate] = useState<string>(() => todayISO());
   const [dateLabel, setDateLabel] = useState<string>('Aaj');
@@ -58,6 +61,8 @@ export default function HouseholdHomePage() {
   // Atomic batchId (from voice) OR single entryId (from manual) for UndoToast
   const [undoToken, setUndoToken] = useState<{ type: 'batch' | 'id'; value: string } | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [offlinePendingCount, setOfflinePendingCount] = useState(0);
+  const [syncingOffline, setSyncingOffline] = useState(false);
 
   // Manual entry modal (Household ONLY)
   const [showManualModal, setShowManualModal] = useState(false);
@@ -95,10 +100,87 @@ export default function HouseholdHomePage() {
     }
   }, []);
 
+  const fetchConfirmations = useCallback(async () => {
+    try {
+      const res = await fetch('/api/household/confirmations', { cache: 'no-store' });
+      const data = await res.json();
+      if (Array.isArray(data.confirmations)) {
+        setConfirmations(data.confirmations);
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  }, []);
+
+  const refreshOfflineCount = useCallback(async () => {
+    const queued = await getQueuedVoiceCommands('household');
+    setOfflinePendingCount(queued.length);
+  }, []);
+
+  const syncOfflineQueue = useCallback(async () => {
+    setSyncingOffline(true);
+    try {
+      const { synced } = await flushVoiceQueue('household');
+      await refreshOfflineCount();
+      if (synced > 0) {
+        playSuccessChime();
+        setToastMessage(`Synced ${synced} offline voice entr${synced === 1 ? 'y' : 'ies'} to your ledger!`);
+        await Promise.all([fetchEntries(selectedDate), fetchVendors(), fetchConfirmations()]);
+      }
+    } finally {
+      setSyncingOffline(false);
+    }
+  }, [fetchEntries, fetchVendors, fetchConfirmations, refreshOfflineCount, selectedDate]);
+
   useEffect(() => {
     fetchVendors();
     fetchEntries(selectedDate);
-  }, [household.id, selectedDate, fetchVendors, fetchEntries]);
+    fetchConfirmations();
+    refreshOfflineCount();
+  }, [household.id, selectedDate, fetchVendors, fetchEntries, fetchConfirmations, refreshOfflineCount]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onOnline = () => {
+      void syncOfflineQueue();
+    };
+    window.addEventListener('online', onOnline);
+    if (navigator.onLine) {
+      void syncOfflineQueue();
+    }
+    return () => window.removeEventListener('online', onOnline);
+  }, [syncOfflineQueue]);
+
+  const handleConfirmDecision = async (
+    deliveryId: string,
+    decision: 'confirm' | 'dispute',
+    disputeNote?: string
+  ) => {
+    setConfirmBusyId(deliveryId);
+    try {
+      const res = await fetch('/api/household/confirmations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deliveryId, decision, disputeNote }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        if (decision === 'confirm') {
+          playSuccessChime();
+          confetti({ particleCount: 30, spread: 55, origin: { y: 0.8 } });
+          setToastMessage('Vendor delivery confirmed & auto-logged to your household ledger!');
+        } else {
+          playWarningChime();
+          setToastMessage('Dispute flag sent to vendor.');
+        }
+        await Promise.all([fetchConfirmations(), fetchEntries(selectedDate), fetchVendors()]);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setConfirmBusyId(null);
+    }
+  };
 
   const setDateFilter = (type: 'today' | 'yesterday') => {
     const today = todayISO();
@@ -114,15 +196,30 @@ export default function HouseholdHomePage() {
     setAddedVendorNotice(null);
     setVoiceAlert(null);
 
+    const payload = {
+      transcript,
+      date: selectedDate,
+      loggedBy: activeMember.name,
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      await enqueueVoiceCommand({
+        scope: 'household',
+        endpoint: '/api/household/voice',
+        payload,
+        transcript,
+      });
+      await refreshOfflineCount();
+      setToastMessage('Saved offline — will auto-sync as soon as internet returns.');
+      setIsProcessing(false);
+      return;
+    }
+
     try {
       const res = await fetch('/api/household/voice', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          transcript,
-          date: selectedDate,
-          loggedBy: activeMember.name,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
 
@@ -183,6 +280,14 @@ export default function HouseholdHomePage() {
       }
     } catch (err) {
       console.error('Household voice error:', err);
+      await enqueueVoiceCommand({
+        scope: 'household',
+        endpoint: '/api/household/voice',
+        payload,
+        transcript,
+      });
+      await refreshOfflineCount();
+      setToastMessage('Network unreachable — command queued offline for auto-sync.');
     } finally {
       setIsProcessing(false);
     }
@@ -254,6 +359,25 @@ export default function HouseholdHomePage() {
 
   return (
     <>
+      {offlinePendingCount > 0 && (
+        <div className="mb-4 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-amber-950 font-bold">
+            <WifiOff className="w-4 h-4 text-amber-600 flex-shrink-0" />
+            <span>
+              {offlinePendingCount} offline voice command{offlinePendingCount === 1 ? '' : 's'} queued locally
+            </span>
+          </div>
+          <button
+            onClick={() => syncOfflineQueue()}
+            disabled={syncingOffline}
+            className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-3 py-1.5 rounded-xl flex items-center gap-1 transition-all disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingOffline ? 'animate-spin' : ''}`} />
+            <span>{syncingOffline ? 'Syncing...' : 'Sync Now'}</span>
+          </button>
+        </div>
+      )}
+
       <VoiceAlertBanner
         alert={voiceAlert}
         onDismiss={() => setVoiceAlert(null)}
@@ -273,6 +397,8 @@ export default function HouseholdHomePage() {
         householdCode={household.syncCode}
         entries={entries}
         vendors={vendors}
+        confirmations={confirmations}
+        confirmBusyId={confirmBusyId}
         totalToday={totalToday}
         selectedDate={selectedDate}
         dateLabel={dateLabel}
@@ -282,6 +408,7 @@ export default function HouseholdHomePage() {
         onTranscript={handleTranscript}
         onDateFilter={setDateFilter}
         onDeleteEntry={handleDeleteEntry}
+        onConfirmDecision={handleConfirmDecision}
         onOpenManualModal={() => setShowManualModal(true)}
         onOpenOnboarding={() => router.push('/household/settings')}
       />
