@@ -17,6 +17,7 @@ import { parseVendorTranscript } from '../src/lib/nlp/vendor-parser';
 import { findCustomerMatch, normalizeFlat } from '../src/lib/customer-match';
 import { computeCustomerBalance, computeHouseholdVendorSummary } from '../src/lib/ledger/calculator';
 import { todayISO, monthOf } from '../src/lib/dates';
+import { prisma } from '../src/lib/prisma';
 
 let passed = 0;
 let failed = 0;
@@ -104,11 +105,14 @@ async function runLiveApiChecks(baseUrl: string) {
       headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
     });
     const data = await res.json();
-    return { status: res.status, data };
+    const rawSetCookie = res.headers.get('set-cookie') || '';
+    const cookiePair = rawSetCookie.split(';')[0] || '';
+    return { status: res.status, data, cookie: cookiePair, setCookie: rawSetCookie };
   };
 
-  // 3.0 Verify all isolated Next.js pages + legacy redirects return 200
+  // 3.0 Verify all isolated Next.js pages + /login + legacy redirects return 200
   for (const route of [
+    '/login',
     '/household',
     '/household/ledger',
     '/household/settle',
@@ -139,6 +143,10 @@ async function runLiveApiChecks(baseUrl: string) {
   let createdRouteId: string | null = null;
   let createdCustId: string | null = null;
   let createdHHPaymentId: string | null = null;
+  let confirmedEntryId: string | null = null;
+  const createdAccountIds: string[] = [];
+  const createdHouseholdIds: string[] = [];
+  const createdBizIds: string[] = [];
 
   try {
     // 3.1 Persisted FamilyMember CRUD in DB
@@ -269,7 +277,230 @@ async function runLiveApiChecks(baseUrl: string) {
       hhAfterVendorOps.activeMember.name === initHH.activeMember.name,
       'Vendor operations never alter Household activeMember'
     );
+
+    // 3.7 Bulk "Mark Route Delivered" + Atomic Batch Undo
+    const addFlatB2 = await json('/api/vendor/customers', {
+      method: 'POST',
+      body: JSON.stringify({
+        routeId: createdRouteId,
+        flatNumber: 'Flat 403',
+        customerName: 'Tower B Verma Ji',
+        dailyQuantity: 1.5,
+      }),
+    });
+    assert(addFlatB2.status === 200 && Boolean(addFlatB2.data.customer?.id), 'Added second flat on Tower B for bulk deliver test');
+
+    const bulkDate = '2026-10-15';
+    const bulk1 = await json('/api/vendor/customers/bulk-deliver', {
+      method: 'POST',
+      body: JSON.stringify({ routeId: createdRouteId, date: bulkDate }),
+    });
+    assert(
+      bulk1.status === 200 && bulk1.data.count === 2 && Boolean(bulk1.data.batchId) && bulk1.data.totalQuantity === 3.5,
+      'POST /api/vendor/customers/bulk-deliver logs all 2 regular flats atomically with shared batchId',
+      bulk1.data
+    );
+
+    const bulk2 = await json('/api/vendor/customers/bulk-deliver', {
+      method: 'POST',
+      body: JSON.stringify({ routeId: createdRouteId, date: bulkDate }),
+    });
+    assert(
+      bulk2.status === 200 && bulk2.data.count === 0 && bulk2.data.skippedCount === 2,
+      'Re-running bulk-deliver on same date skips already-logged flats (idempotent)'
+    );
+
+    const bulkUndo = await json('/api/vendor/voice', {
+      method: 'POST',
+      body: JSON.stringify({ transcript: 'cancel karo', routeId: createdRouteId }),
+    });
+    assert(
+      bulkUndo.data.undo === true && bulkUndo.data.undoneCount === 2,
+      'Vendor voice undo atomically rolls back entire bulk-deliver batch',
+      bulkUndo.data
+    );
+
+    // 3.8 2-Sided Linked Delivery Confirmation & Dispute Flow
+    const linkRes = await json('/api/vendor/customers', {
+      method: 'PUT',
+      body: JSON.stringify({ customerId: createdCustId, linkedHouseholdCode: initHH.household.syncCode }),
+    });
+    assert(
+      linkRes.status === 200 && linkRes.data.customer?.linkedHouseholdCode === initHH.household.syncCode,
+      'Vendor links Flat 402 to Household syncCode for 2-sided verification'
+    );
+
+    const linkedDeliv = await json('/api/vendor/voice', {
+      method: 'POST',
+      body: JSON.stringify({
+        transcript: 'Flat 402 dedh litre doodh diya',
+        date: '2026-10-16',
+        routeId: createdRouteId,
+      }),
+    });
+    assert(linkedDeliv.data.success === true, 'Vendor logs delivery for linked flat');
+
+    const pendingConfs = await json('/api/household/confirmations?status=pending');
+    const matchedConf = (pendingConfs.data.confirmations || []).find(
+      (c: any) => c.deliveryDate === '2026-10-16' && c.quantity === 1.5
+    );
+    assert(Boolean(matchedConf), 'Linked vendor delivery appears as pending in Household /api/household/confirmations');
+
+    if (matchedConf) {
+      const confirm1 = await json('/api/household/confirmations', {
+        method: 'POST',
+        body: JSON.stringify({ deliveryId: matchedConf.id, decision: 'confirm' }),
+      });
+      assert(
+        confirm1.status === 200 &&
+          confirm1.data.delivery?.confirmationStatus === 'confirmed' &&
+          confirm1.data.entryCreated === true &&
+          Boolean(confirm1.data.entry?.id),
+        'Household confirmation marks delivery confirmed and auto-logs DoorstepEntry'
+      );
+      confirmedEntryId = confirm1.data.entry?.id ?? null;
+
+      const confirm2 = await json('/api/household/confirmations', {
+        method: 'POST',
+        body: JSON.stringify({ deliveryId: matchedConf.id, decision: 'confirm' }),
+      });
+      assert(
+        confirm2.status === 200 && confirm2.data.entryCreated === false,
+        'Re-confirming same delivery is idempotent (no duplicate DoorstepEntry)'
+      );
+    }
+
+    // Dispute flow
+    await json('/api/vendor/voice', {
+      method: 'POST',
+      body: JSON.stringify({
+        transcript: 'Flat 402 do litre doodh diya',
+        date: '2026-10-17',
+        routeId: createdRouteId,
+      }),
+    });
+    const pending2 = await json('/api/household/confirmations?status=pending');
+    const disputeTarget = (pending2.data.confirmations || []).find((c: any) => c.deliveryDate === '2026-10-17');
+    assert(Boolean(disputeTarget), 'Second linked delivery queued for dispute check');
+    if (disputeTarget) {
+      const dispRes = await json('/api/household/confirmations', {
+        method: 'POST',
+        body: JSON.stringify({
+          deliveryId: disputeTarget.id,
+          decision: 'dispute',
+          disputeNote: 'Received 1L instead of 2L',
+        }),
+      });
+      assert(
+        dispRes.status === 200 && dispRes.data.delivery?.confirmationStatus === 'disputed',
+        'Household can flag delivery as disputed with reason note'
+      );
+      const custAfterDispute = (await json(`/api/vendor/customers?routeId=${createdRouteId}`)).data.customers.find(
+        (c: any) => c.id === createdCustId
+      );
+      const disputedRow = custAfterDispute?.deliveries?.find((d: any) => d.id === disputeTarget.id);
+      assert(
+        disputedRow?.confirmationStatus === 'disputed' && disputedRow?.disputeNote === 'Received 1L instead of 2L',
+        'Vendor route customer ledger surfaces Household dispute status & note'
+      );
+    }
+
+    // 3.9 Multi-User Auth & Strict Per-Account Isolation
+    console.log('\n--- 4. Multi-User Auth & Per-Account Workspace Isolation ---');
+    const ts = Date.now();
+    const regA = await json('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        identifier: `iso_a_${ts}@test.local`,
+        displayName: 'User Alpha',
+        password: 'password123',
+      }),
+    });
+    assert(regA.status === 201 && Boolean(regA.cookie), 'Register Account A succeeds and issues signed HTTP-only cookie');
+    if (regA.data.account?.id) createdAccountIds.push(regA.data.account.id);
+
+    const dupReg = await json('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        identifier: `iso_a_${ts}@test.local`,
+        displayName: 'Duplicate Alpha',
+        password: 'password123',
+      }),
+    });
+    assert(dupReg.status === 409, 'Duplicate account registration is rejected with HTTP 409');
+
+    const badLogin = await json('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier: `iso_a_${ts}@test.local`, password: 'wrongpassword' }),
+    });
+    assert(badLogin.status === 401, 'Invalid password login is rejected with HTTP 401');
+
+    const regB = await json('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        identifier: `iso_b_${ts}@test.local`,
+        displayName: 'User Beta',
+        password: 'password123',
+      }),
+    });
+    assert(regB.status === 201 && Boolean(regB.cookie), 'Register Account B succeeds with separate cookie');
+    if (regB.data.account?.id) createdAccountIds.push(regB.data.account.id);
+
+    const meA = await json('/api/auth/me', { headers: { Cookie: regA.cookie } });
+    const meB = await json('/api/auth/me', { headers: { Cookie: regB.cookie } });
+    const meGuest = await json('/api/auth/me');
+    assert(
+      meA.data.authenticated === true &&
+        meA.data.account?.displayName === 'User Alpha' &&
+        meB.data.authenticated === true &&
+        meB.data.account?.displayName === 'User Beta' &&
+        meGuest.data.authenticated === false,
+      '/api/auth/me strictly distinguishes Account A, Account B, and Guest Demo'
+    );
+
+    const profA = await json('/api/household/profile', { headers: { Cookie: regA.cookie } });
+    const profB = await json('/api/household/profile', { headers: { Cookie: regB.cookie } });
+    const bizA = await json('/api/vendor/profile', { headers: { Cookie: regA.cookie } });
+    const bizB = await json('/api/vendor/profile', { headers: { Cookie: regB.cookie } });
+    if (profA.data.household?.id) createdHouseholdIds.push(profA.data.household.id);
+    if (profB.data.household?.id) createdHouseholdIds.push(profB.data.household.id);
+    if (bizA.data.business?.id) createdBizIds.push(bizA.data.business.id);
+    if (bizB.data.business?.id) createdBizIds.push(bizB.data.business.id);
+
+    assert(
+      profA.data.household.id !== profB.data.household.id &&
+        profA.data.household.id !== initHH.household.id &&
+        bizA.data.business.id !== bizB.data.business.id,
+      'Account A, Account B, and Demo each get isolated Household & VendorBusiness workspaces'
+    );
+
+    // Log entry in Account A and add flat in Account A; verify Account B sees ZERO of Account A's records
+    await json('/api/household/voice', {
+      method: 'POST',
+      headers: { Cookie: regA.cookie },
+      body: JSON.stringify({ transcript: 'Aaj doodh 2 litre liya', date: today }),
+    });
+    await json('/api/vendor/customers', {
+      method: 'POST',
+      headers: { Cookie: regA.cookie },
+      body: JSON.stringify({ flatNumber: 'Flat 999', customerName: 'Alpha Private Client', dailyQuantity: 3 }),
+    });
+
+    const entriesA = (await json(`/api/household/entries?date=${today}`, { headers: { Cookie: regA.cookie } })).data.entries;
+    const entriesB = (await json(`/api/household/entries?date=${today}`, { headers: { Cookie: regB.cookie } })).data.entries;
+    const custsA = (await json('/api/vendor/customers', { headers: { Cookie: regA.cookie } })).data.customers;
+    const custsB = (await json('/api/vendor/customers', { headers: { Cookie: regB.cookie } })).data.customers;
+    assert(
+      entriesA.length === 1 && entriesB.length === 0 && custsA.length === 1 && custsB.length === 0,
+      'Complete data isolation: Account A household entries & vendor flats never leak to Account B'
+    );
+
+    const logoutRes = await json('/api/auth/logout', { method: 'POST', headers: { Cookie: regA.cookie } });
+    assert(logoutRes.status === 200 && logoutRes.setCookie.includes('Max-Age=0'), 'POST /api/auth/logout clears session cookie');
   } finally {
+    if (confirmedEntryId) {
+      await json(`/api/household/entries?id=${confirmedEntryId}`, { method: 'DELETE' });
+    }
     if (createdHHPaymentId) {
       await json(`/api/household/settle?id=${createdHHPaymentId}`, { method: 'DELETE' });
     }
@@ -289,6 +520,16 @@ async function runLiveApiChecks(baseUrl: string) {
       method: 'PUT',
       body: JSON.stringify({ activePersona: initSession.activePersona }),
     });
+    // Clean up temporary test accounts and their isolated workspaces directly via Prisma
+    if (createdAccountIds.length > 0) {
+      await prisma.account.deleteMany({ where: { id: { in: createdAccountIds } } });
+    }
+    if (createdHouseholdIds.length > 0) {
+      await prisma.household.deleteMany({ where: { id: { in: createdHouseholdIds } } });
+    }
+    if (createdBizIds.length > 0) {
+      await prisma.vendorBusiness.deleteMany({ where: { id: { in: createdBizIds } } });
+    }
   }
 }
 
