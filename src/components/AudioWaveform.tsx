@@ -180,21 +180,21 @@ export default function AudioWaveform({
   if (!isListening) return null;
 
   return (
-    <div className="flex flex-col items-center justify-center my-2 w-full animate-fadeIn">
-      <div className="relative px-3 py-1.5 rounded-2xl bg-slate-900/90 shadow-lg border border-slate-700/60 backdrop-blur-md flex items-center gap-2">
+    <div className="flex flex-col items-center justify-center my-1 w-full animate-fade-in">
+      <div className="relative px-3.5 py-1.5 rounded-2xl bg-slate-900 shadow-md border border-slate-800 flex items-center gap-2.5">
         <span className="flex h-2 w-2 relative">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-          <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500"></span>
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+          <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
         </span>
         <canvas
           ref={canvasRef}
-          width={220}
-          height={38}
+          width={200}
+          height={34}
           className="rounded-lg"
-          aria-label="Real-time voice frequency visualizer"
+          aria-label="Live voice level visualizer"
         />
-        <span className="text-[10px] font-bold text-slate-300 tracking-wider uppercase pr-1">
-          Wispr VAD
+        <span className="text-[11px] font-bold text-slate-200 pr-1">
+          Live
         </span>
       </div>
     </div>

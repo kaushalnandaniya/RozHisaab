@@ -2,13 +2,16 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import HouseholdDashboard, { VendorConfirmationItem } from '@/components/HouseholdDashboard';
+import HouseholdDashboard, {
+  VendorConfirmationItem,
+  HouseholdQuickLogPayload
+} from '@/components/HouseholdDashboard';
 import VoiceAlertBanner, { VoiceAlert } from '@/components/VoiceAlertBanner';
 import UndoToast from '@/components/UndoToast';
 import { useHousehold } from '@/components/household/HouseholdContext';
 import { speakHindi } from '@/lib/tts';
 import { playSuccessChime, playWarningChime, playUndoChime } from '@/lib/chime';
-import { shiftISODate, todayISO } from '@/lib/dates';
+import { todayISO } from '@/lib/dates';
 import { enqueueVoiceCommand, flushVoiceQueue, getQueuedVoiceCommands } from '@/lib/offline-queue';
 import confetti from 'canvas-confetti';
 import { X, WifiOff, RefreshCw } from 'lucide-react';
@@ -49,9 +52,9 @@ export default function HouseholdHomePage() {
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [confirmations, setConfirmations] = useState<VendorConfirmationItem[]>([]);
   const [confirmBusyId, setConfirmBusyId] = useState<string | null>(null);
+  const [quickLogBusyId, setQuickLogBusyId] = useState<string | null>(null);
   const [totalToday, setTotalToday] = useState(0);
   const [selectedDate, setSelectedDate] = useState<string>(() => todayISO());
-  const [dateLabel, setDateLabel] = useState<string>('Aaj');
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [queryAnswer, setQueryAnswer] = useState<{ title: string; summary: string } | null>(null);
@@ -182,10 +185,45 @@ export default function HouseholdHomePage() {
     }
   };
 
-  const setDateFilter = (type: 'today' | 'yesterday') => {
-    const today = todayISO();
-    setDateLabel(type === 'yesterday' ? 'Kal' : 'Aaj');
-    setSelectedDate(type === 'yesterday' ? shiftISODate(today, -1) : today);
+  const handleQuickLog = async ({ vendor, quantity, action, emptyReturned }: HouseholdQuickLogPayload) => {
+    setQuickLogBusyId(vendor.id);
+    try {
+      const res = await fetch('/api/household/entries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          vendorId: vendor.id,
+          vendorCategory: vendor.category,
+          vendorName: vendor.displayName,
+          quantity,
+          unit: vendor.unit,
+          action,
+          emptyReturned,
+          entryDate: selectedDate,
+          loggedBy: activeMember.name,
+          rawTranscript: 'Quick 1-tap log',
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.entry?.id) {
+        playSuccessChime();
+        setUndoToken({ type: 'id', value: data.entry.id });
+        const summaryLabel =
+          action === 'absent'
+            ? `${vendor.displayName} marked on leave`
+            : action === 'skipped'
+            ? `${vendor.displayName} marked skipped`
+            : action === 'returned'
+            ? `Returned ${emptyReturned || 1} empty jar to ${vendor.displayName}`
+            : `Logged ${quantity} ${vendor.unit} — ${vendor.displayName}`;
+        setToastMessage(summaryLabel);
+        await Promise.all([fetchEntries(selectedDate), fetchVendors()]);
+      }
+    } catch (err) {
+      console.error('Quick log error:', err);
+    } finally {
+      setQuickLogBusyId(null);
+    }
   };
 
   // Single atomic call to /api/household/voice (persists multi-item logs server-side with shared batchId!)
@@ -399,17 +437,21 @@ export default function HouseholdHomePage() {
         vendors={vendors}
         confirmations={confirmations}
         confirmBusyId={confirmBusyId}
+        quickLogBusyId={quickLogBusyId}
         totalToday={totalToday}
         selectedDate={selectedDate}
-        dateLabel={dateLabel}
         isProcessing={isProcessing}
         queryAnswer={queryAnswer}
         addedVendorNotice={addedVendorNotice}
         onTranscript={handleTranscript}
-        onDateFilter={setDateFilter}
+        onSelectDate={setSelectedDate}
+        onQuickLog={handleQuickLog}
         onDeleteEntry={handleDeleteEntry}
         onConfirmDecision={handleConfirmDecision}
-        onOpenManualModal={() => setShowManualModal(true)}
+        onOpenManualModal={(preselectVendorId) => {
+          if (preselectVendorId) setManualVendorId(preselectVendorId);
+          setShowManualModal(true);
+        }}
         onOpenOnboarding={() => router.push('/household/settings')}
       />
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import CustomerCalendarModal from '@/components/CustomerCalendarModal';
 import { useVendor } from '@/components/vendor/VendorContext';
@@ -8,9 +8,11 @@ import {
   IndianRupee,
   Download,
   Printer,
-  FileSpreadsheet,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Search,
+  Calendar,
+  ArrowRight
 } from 'lucide-react';
 import { formatMonthLabel, monthOf, shiftMonth } from '@/lib/dates';
 import { formatQty } from '@/lib/persona';
@@ -32,6 +34,7 @@ interface Customer {
   customerName: string;
   phone?: string;
   dailyQuantity: number;
+  linkedHouseholdCode?: string | null;
   totalBilled: number;
   totalPaid: number;
   pendingBalance: number;
@@ -43,6 +46,8 @@ export default function VendorCustomersPage() {
   const [activeMonth, setActiveMonth] = useState<string>(() => monthOf());
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [selectedCalendarCustomerId, setSelectedCalendarCustomerId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'dues' | 'paid'>('all');
   const [loading, setLoading] = useState(true);
 
   const monthLabel = formatMonthLabel(activeMonth);
@@ -139,143 +144,208 @@ export default function VendorCustomersPage() {
     URL.revokeObjectURL(url);
   };
 
+  const totalBilledAll = customers.reduce((sum, c) => sum + (c.totalBilled || 0), 0);
+  const totalPaidAll = customers.reduce((sum, c) => sum + (c.totalPaid || 0), 0);
   const totalReceivables = customers.reduce((sum, c) => sum + (c.pendingBalance || 0), 0);
+
+  const filteredCustomers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return customers.filter((c) => {
+      if (q && !`${c.flatNumber} ${c.customerName} ${c.phone || ''}`.toLowerCase().includes(q)) {
+        return false;
+      }
+      if (statusFilter === 'dues') return c.pendingBalance > 0;
+      if (statusFilter === 'paid') return c.pendingBalance <= 0;
+      return true;
+    });
+  }, [customers, searchQuery, statusFilter]);
+
   const selectedCalendarCustomer = selectedCalendarCustomerId
     ? customers.find((c) => c.id === selectedCalendarCustomerId) || null
     : null;
 
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-2xl p-1.5 rounded-xl bg-emerald-50 text-emerald-700">📖</span>
-              <h1 className="text-xl font-extrabold tracking-tight text-slate-900">
-                {business.businessName} — Grahak Khata & Delivery Tally
-              </h1>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Route: <strong>{activeRoute.name}</strong> • Event-sourced per-flat balances & delivery slips
-            </p>
-          </div>
+      {/* Header + Month Switcher */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
+            Customer Book
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            {business.businessName} • {activeRoute.name} ({customers.length} flats)
+          </p>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-2xl p-1">
-              <button onClick={() => setActiveMonth((m) => shiftMonth(m, -1))} className="p-1.5 rounded-xl hover:bg-white text-slate-600">
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <span className="text-xs font-extrabold text-slate-800 px-2 min-w-[110px] text-center">{monthLabel}</span>
-              <button onClick={() => setActiveMonth((m) => shiftMonth(m, 1))} className="p-1.5 rounded-xl hover:bg-white text-slate-600">
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="bg-slate-50 border border-slate-200/80 px-4 py-2.5 rounded-2xl text-center">
-              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Route Flats</span>
-              <span className="text-lg font-black text-slate-900">{customers.length} Flats</span>
-            </div>
-
-            <div className="bg-emerald-50 border border-emerald-200/80 px-5 py-2.5 rounded-2xl text-right">
-              <span className="text-[10px] font-bold uppercase tracking-wider block text-emerald-700">Total Vasooli Due</span>
-              <span className="text-xl font-black flex items-center justify-end text-emerald-700">
-                <IndianRupee className="w-4 h-4" />
-                {totalReceivables.toFixed(0)}
-              </span>
-            </div>
-          </div>
+        <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-2xl p-1.5 shadow-2xs self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setActiveMonth((m) => shiftMonth(m, -1))}
+            className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-600"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <span className="text-xs font-extrabold text-slate-900 px-3 min-w-[110px] text-center">{monthLabel}</span>
+          <button
+            type="button"
+            onClick={() => setActiveMonth((m) => shiftMonth(m, 1))}
+            className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-600"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
         </div>
       </div>
 
-      {/* Society Export Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-emerald-200/80 rounded-3xl p-4 shadow-2xs print:hidden">
-        <div className="flex items-center gap-2.5">
-          <span className="p-2 rounded-xl bg-emerald-50 text-emerald-700">
-            <FileSpreadsheet className="w-5 h-5" />
+      {/* 3 Summary Totals */}
+      <div className="grid grid-cols-3 gap-3.5">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs">
+          <span className="text-xs font-semibold text-slate-500 block">Total Billed</span>
+          <span className="text-xl font-extrabold text-slate-900 tabular-nums flex items-center mt-0.5">
+            <IndianRupee className="w-4 h-4" />
+            {totalBilledAll.toFixed(0)}
           </span>
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">Society Route Reports & Audit ({monthLabel})</h2>
-            <p className="text-[11px] text-slate-500">Download RWA CSV with event-sourced billed/paid/due columns or print statements</p>
+        </div>
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs">
+          <span className="text-xs font-semibold text-slate-500 block">Collected</span>
+          <span className="text-xl font-extrabold text-blue-700 tabular-nums flex items-center mt-0.5">
+            <IndianRupee className="w-4 h-4" />
+            {totalPaidAll.toFixed(0)}
+          </span>
+        </div>
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 shadow-2xs">
+          <span className="text-xs font-semibold text-emerald-700 block">Pending Due</span>
+          <span className="text-xl font-extrabold text-emerald-700 tabular-nums flex items-center mt-0.5">
+            <IndianRupee className="w-4 h-4" />
+            {totalReceivables.toFixed(0)}
+          </span>
+        </div>
+      </div>
+
+      {/* Search, Filter & Export Toolbar */}
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3 print:hidden">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 sm:w-56">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search flat or customer..."
+              className="w-full pl-9 pr-3 py-2 text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+            />
+          </div>
+
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'dues', label: 'Dues Pending' },
+                { id: 'paid', label: 'Settled' },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setStatusFilter(f.id)}
+                className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                  statusFilter === f.id ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
           </div>
         </div>
 
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={downloadSocietyLedgerCSV}
-            className="flex items-center gap-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl shadow-xs transition-all active:scale-95"
+            className="flex items-center gap-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl shadow-2xs transition-all active:scale-95"
           >
             <Download className="w-4 h-4" />
-            <span>Export Ledger (CSV)</span>
+            <span>Export CSV</span>
           </button>
           <button
+            type="button"
             onClick={() => window.print()}
             className="flex items-center gap-1.5 text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 px-3.5 py-2 rounded-xl transition-all active:scale-95"
           >
             <Printer className="w-4 h-4" />
-            <span>Print Statement</span>
+            <span>Print</span>
           </button>
         </div>
       </div>
 
       {loading && <p className="text-xs text-slate-400 font-semibold">Loading route customers...</p>}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {customers.map((c) => {
+      {/* Customer Cards Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        {filteredCustomers.map((c) => {
           const stats = getCustomerMonthStats(c);
           return (
-            <div key={c.id} className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-xs flex flex-col justify-between">
+            <div key={c.id} className="bg-white border border-slate-200/90 rounded-3xl p-5 shadow-2xs flex flex-col justify-between gap-4">
               <div>
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-xs font-black bg-slate-900 text-white px-2.5 py-1 rounded-xl font-mono">
+                <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-xs font-black bg-slate-900 text-white px-2.5 py-1 rounded-xl font-mono flex-shrink-0">
                       {c.flatNumber}
                     </span>
-                    <div>
-                      <h3 className="text-sm font-black text-slate-900">{c.customerName}</h3>
-                      <p className="text-[11px] text-slate-400 font-medium">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-extrabold text-slate-900 truncate">{c.customerName}</h3>
+                      <p className="text-xs text-slate-500">
                         Daily: {c.dailyQuantity > 0 ? `${formatQty(c.dailyQuantity)} ${trade.short}` : 'On demand'}
                       </p>
                     </div>
                   </div>
 
-                  <div className="text-right">
-                    <span className="text-[10px] text-slate-400 font-semibold block">Pending Due:</span>
-                    <span className="text-base font-black text-emerald-700 flex items-center justify-end">
-                      <IndianRupee className="w-3.5 h-3.5" />
-                      {c.pendingBalance.toFixed(0)}
+                  <div className="text-right flex-shrink-0">
+                    <span className="text-[11px] text-slate-400 block">Due</span>
+                    <span
+                      className={`text-base font-extrabold tabular-nums ${
+                        c.pendingBalance > 0 ? 'text-emerald-700' : 'text-slate-400'
+                      }`}
+                    >
+                      ₹{c.pendingBalance.toFixed(0)}
                     </span>
                   </div>
                 </div>
 
-                <div className="mt-4 space-y-2 text-xs">
-                  <div className="flex items-center justify-between py-1 border-b border-slate-50 text-slate-600">
-                    <span>Logged ({monthLabel.split(' ')[0]}):</span>
-                    <span className="font-bold text-slate-900">
-                      {formatQty(stats.loggedQty)} {trade.unit} ({stats.deliveredDays}d)
+                <div className="mt-3 space-y-2 text-xs">
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>{monthLabel.split(' ')[0]} Logged</span>
+                    <span className="font-bold text-slate-900 tabular-nums">
+                      {formatQty(stats.loggedQty)} {trade.short} ({stats.deliveredDays}d)
                     </span>
                   </div>
-                  <div className="flex items-center justify-between py-1 border-b border-slate-50 text-slate-600">
-                    <span>Billed / Paid:</span>
-                    <span className="font-bold text-slate-900">
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Billed / Paid</span>
+                    <span className="font-bold text-slate-900 tabular-nums">
                       ₹{(c.totalBilled ?? 0).toFixed(0)} / <span className="text-emerald-700">₹{(c.totalPaid ?? 0).toFixed(0)}</span>
                     </span>
                   </div>
-                  <div className="flex items-center justify-between py-1 text-slate-600">
-                    <span>Phone / WhatsApp:</span>
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Phone</span>
                     <span className="font-mono text-slate-800">{c.phone || 'Not set'}</span>
                   </div>
                 </div>
               </div>
 
-              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
+              <div className="pt-3 border-t border-slate-100 flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => setSelectedCalendarCustomerId(c.id)}
-                  className="text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 rounded-xl flex items-center gap-1 transition-all active:scale-95"
+                  className="flex-1 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3 py-2 rounded-xl flex items-center justify-center gap-1.5 transition-colors"
                 >
-                  <span>📅 {trade.cardLabel}</span>
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>Calendar</span>
                 </button>
-                <Link href={`/vendor/invoices?customerId=${c.id}`} className="text-xs font-bold text-slate-700 hover:text-emerald-700">
-                  Invoice & Vasooli →
+                <Link
+                  href={`/vendor/invoices?customerId=${c.id}`}
+                  className="flex-1 text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 px-3 py-2 rounded-xl flex items-center justify-center gap-1 transition-colors"
+                >
+                  <span>Collect</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
               </div>
             </div>

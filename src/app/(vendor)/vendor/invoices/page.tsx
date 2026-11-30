@@ -196,25 +196,22 @@ export default function VendorInvoicesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <span className="text-3xl p-2 rounded-2xl bg-emerald-50 text-emerald-700">💰</span>
-          <div>
-            <h1 className="text-xl font-extrabold tracking-tight text-slate-900">
-              Grahak Vasooli & Invoicing Console
-            </h1>
-            <p className="text-xs text-slate-500 font-medium">
-              Route: <strong>{activeRoute.name}</strong> • WhatsApp bills & event-sourced partial/full payments
-            </p>
-          </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
+            Bills &amp; Collections
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            {activeRoute.name} • Share WhatsApp bills, show UPI QR, and record payments
+          </p>
         </div>
 
-        <div className="flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-2xl p-1 self-start sm:self-auto">
-          <button onClick={() => setActiveMonth((m) => shiftMonth(m, -1))} className="p-1.5 rounded-xl hover:bg-white text-slate-600">
+        <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-2xl p-1.5 shadow-2xs self-start sm:self-auto">
+          <button onClick={() => setActiveMonth((m) => shiftMonth(m, -1))} className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-600">
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <span className="text-xs font-extrabold text-slate-800 px-2 min-w-[110px] text-center">{monthLabel}</span>
-          <button onClick={() => setActiveMonth((m) => shiftMonth(m, 1))} className="p-1.5 rounded-xl hover:bg-white text-slate-600">
+          <span className="text-xs font-extrabold text-slate-900 px-3 min-w-[110px] text-center">{monthLabel}</span>
+          <button onClick={() => setActiveMonth((m) => shiftMonth(m, 1))} className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-600">
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>

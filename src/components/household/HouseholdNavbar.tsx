@@ -1,75 +1,85 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   Mic,
-  FileText,
-  Send,
+  BookOpen,
+  Receipt,
   Settings,
-  Users,
   Share2,
   Check,
   Store,
   Home,
-  UserCheck,
+  ChevronDown,
   LogIn,
-  LogOut
+  LogOut,
+  Users
 } from 'lucide-react';
 import { playSuccessChime } from '@/lib/chime';
 import { useHousehold } from './HouseholdContext';
 
 const HOUSEHOLD_NAV = [
-  { label: 'Aaj Ka Log', href: '/household', icon: Mic, desktopLabel: 'Doorstep Voice Log' },
-  { label: 'Mahine Ka Ledger', href: '/household/ledger', icon: FileText, desktopLabel: 'Monthly Ledger' },
-  { label: 'Settle Bills', href: '/household/settle', icon: Send, desktopLabel: 'Settle via WhatsApp & UPI' },
-  { label: 'Mere Vendors', href: '/household/settings', icon: Settings, desktopLabel: 'Vendors & Settings' },
+  { label: 'Today', href: '/household', icon: Mic },
+  { label: 'Ledger', href: '/household/ledger', icon: BookOpen },
+  { label: 'Settle', href: '/household/settle', icon: Receipt },
+  { label: 'Settings', href: '/household/settings', icon: Settings },
 ];
 
 export default function HouseholdNavbar() {
   const pathname = usePathname();
   const { account, household, members, activeMember, switchMember, switchToVendor, logout } = useHousehold();
   const [copied, setCopied] = useState(false);
-  const [showMemberModal, setShowMemberModal] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
 
   const copyHouseholdInvite = () => {
-    const text = `Namaste! Join our RozHisaab Family Doorstep Ledger using Household Code: *${household.syncCode}*. Track daily milk, water & presswala together! https://github.com/kaushalnandaniya/RozHisaab`;
+    const text = `Namaste! Join our RozHisaab Family Doorstep Ledger using Household Code: *${household.syncCode}*.`;
     navigator.clipboard.writeText(text);
     playSuccessChime();
     setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
+    setTimeout(() => setCopied(false), 2000);
   };
 
   const handleMemberPick = async (memberId: string) => {
-    setShowMemberModal(false);
     playSuccessChime();
     await switchMember({ activeMemberId: memberId });
+    setMenuOpen(false);
   };
+
+  const initials = (activeMember.name || 'U').slice(0, 1).toUpperCase();
 
   return (
     <>
-      {/* Desktop Top Navbar — Strictly Household Theme */}
-      <header className="hidden md:block sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 text-slate-900 shadow-xs">
-        <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
-          <Link href="/household" className="flex items-center gap-3 group">
-            <div className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-md bg-gradient-to-tr from-blue-600 via-indigo-600 to-purple-600 shadow-blue-500/20 group-hover:scale-105 transition-all">
-              <span className="text-xl">🎙️</span>
+      {/* Desktop Top Header — Clean, Balanced & Uncluttered */}
+      <header className="hidden md:block sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/90 print:hidden">
+        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
+          {/* Left: Brand */}
+          <Link href="/household" className="flex items-center gap-2.5 group flex-shrink-0">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white shadow-sm bg-blue-600 group-hover:bg-blue-700 transition-colors">
+              <span className="text-lg">🎙️</span>
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-lg font-black tracking-tight">RozHisaab</span>
-                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-blue-600 text-white shadow-2xs">
-                  🏠 Ghar Ka Hisaab
-                </span>
-              </div>
-              <p className="text-[11px] font-medium text-slate-400">
-                {household.name} • Doorstep Daily Ledger
-              </p>
+            <div className="leading-tight">
+              <span className="text-base font-extrabold tracking-tight text-slate-900 block">RozHisaab</span>
+              <span className="text-[11px] font-medium text-slate-500 block truncate max-w-[160px]">
+                {household.name}
+              </span>
             </div>
           </Link>
 
-          <nav className="flex items-center gap-1.5 p-1.5 rounded-2xl border bg-slate-100/80 border-slate-200/60 shadow-inner">
+          {/* Center: Primary Tabs */}
+          <nav className="flex items-center gap-1 bg-slate-100/90 p-1 rounded-2xl border border-slate-200/70">
             {HOUSEHOLD_NAV.map((item) => {
               const Icon = item.icon;
               const isActive = pathname === item.href;
@@ -77,23 +87,23 @@ export default function HouseholdNavbar() {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
                     isActive
                       ? 'bg-white text-blue-700 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                   }`}
                 >
-                  <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-blue-600' : 'opacity-60'}`} />
-                  <span>{item.desktopLabel}</span>
+                  <Icon className={`w-4 h-4 ${isActive ? 'text-blue-600' : 'text-slate-400'}`} />
+                  <span>{item.label}</span>
                 </Link>
               );
             })}
           </nav>
 
-          <div className="flex items-center gap-3">
-            {/* Hard Route Workspace Switcher */}
-            <div className="flex items-center p-1 rounded-2xl border bg-slate-100 border-slate-200 text-xs font-bold">
-              <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-blue-700 shadow-2xs font-extrabold">
+          {/* Right: Persona Switcher + Unified Profile Menu */}
+          <div className="flex items-center gap-2.5 flex-shrink-0">
+            <div className="flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/80 text-xs font-bold">
+              <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white text-blue-700 shadow-2xs">
                 <Home className="w-3.5 h-3.5" />
                 <span>Ghar</span>
               </span>
@@ -102,114 +112,213 @@ export default function HouseholdNavbar() {
                   playSuccessChime();
                   switchToVendor();
                 }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-slate-500 hover:text-emerald-700 transition-all"
-                title="Switch to Vyapari (Vendor) Workspace"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-slate-500 hover:text-emerald-700 transition-colors"
+                title="Switch to Vyapari (Vendor) Mode"
               >
                 <Store className="w-3.5 h-3.5" />
                 <span>Vyapari</span>
               </button>
             </div>
 
-            {/* Active Family Member & Sync Code */}
-            <div className="flex items-center gap-2 bg-blue-50/70 border border-blue-200/80 px-3 py-1.5 rounded-2xl text-xs">
+            {/* Unified Family & Account Popover */}
+            <div className="relative" ref={menuRef}>
               <button
-                onClick={() => setShowMemberModal(true)}
-                className="font-bold text-blue-900 hover:text-blue-700 flex items-center gap-1"
-                title="Switch Active Family Member"
+                onClick={() => setMenuOpen((o) => !o)}
+                className="flex items-center gap-2 pl-1.5 pr-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 transition-all text-xs font-bold text-slate-800"
+                aria-expanded={menuOpen}
               >
-                <UserCheck className="w-3.5 h-3.5 text-blue-600" />
-                <span>{activeMember.name}</span>
-                <span className="text-[10px] text-blue-400">▾</span>
+                <span className="w-6 h-6 rounded-lg bg-blue-600 text-white text-xs font-black flex items-center justify-center">
+                  {initials}
+                </span>
+                <span className="max-w-[90px] truncate">{activeMember.name}</span>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
               </button>
 
-              <span className="text-slate-300">|</span>
+              {menuOpen && (
+                <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl p-3 space-y-3 z-50 animate-fade-in">
+                  {/* Sync Code Row */}
+                  <div className="bg-blue-50/70 border border-blue-100 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600 block">
+                        Household Sync Code
+                      </span>
+                      <span className="text-xs font-mono font-black text-slate-900">{household.syncCode}</span>
+                    </div>
+                    <button
+                      onClick={copyHouseholdInvite}
+                      className="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-600 hover:text-white text-blue-700 border border-blue-200 flex items-center gap-1 transition-colors"
+                    >
+                      {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
+                      <span>{copied ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
 
-              <button
-                onClick={copyHouseholdInvite}
-                className="font-semibold text-blue-700 flex items-center gap-1 hover:text-blue-950"
-                title="Copy Household Code"
-              >
-                <Users className="w-3.5 h-3.5" />
-                <span className="font-mono text-[11px] font-bold">{household.syncCode}</span>
-                {copied ? <Check className="w-3 h-3 text-emerald-600" /> : <Share2 className="w-3 h-3 text-blue-400" />}
-              </button>
+                  {/* Active Member Switcher */}
+                  <div>
+                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1 mb-1.5 flex items-center gap-1">
+                      <Users className="w-3 h-3" />
+                      <span>Logging as</span>
+                    </p>
+                    <div className="space-y-1 max-h-40 overflow-y-auto">
+                      {members.map((m) => (
+                        <button
+                          key={m.id}
+                          onClick={() => handleMemberPick(m.id)}
+                          className={`w-full px-2.5 py-2 rounded-xl text-xs font-bold flex items-center justify-between transition-colors ${
+                            activeMember.id === m.id
+                              ? 'bg-blue-600 text-white'
+                              : 'hover:bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          <span>{m.name}</span>
+                          {activeMember.id === m.id && <Check className="w-3.5 h-3.5" />}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Account Row */}
+                  <div className="pt-2 border-t border-slate-100">
+                    {account ? (
+                      <div className="flex items-center justify-between gap-2 px-1">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 truncate">{account.displayName}</p>
+                          <p className="text-[11px] text-slate-400 truncate">{account.identifier}</p>
+                        </div>
+                        <button
+                          onClick={() => {
+                            setMenuOpen(false);
+                            logout();
+                          }}
+                          className="text-xs font-bold text-rose-600 hover:bg-rose-50 px-2.5 py-1.5 rounded-lg flex items-center gap-1"
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                          <span>Sign out</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <Link
+                        href="/login"
+                        onClick={() => setMenuOpen(false)}
+                        className="w-full py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <LogIn className="w-3.5 h-3.5" />
+                        <span>Sign In / Create Account</span>
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
-
-            {/* Account / Sign In Pill */}
-            {account ? (
-              <button
-                onClick={() => logout()}
-                className="flex items-center gap-1.5 bg-slate-100 hover:bg-rose-50 hover:text-rose-700 border border-slate-200 px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-700 transition-all"
-                title={`Signed in as ${account.displayName} (${account.identifier}) — Click to sign out`}
-              >
-                <span className="max-w-[80px] truncate">{account.displayName}</span>
-                <LogOut className="w-3.5 h-3.5" />
-              </button>
-            ) : (
-              <Link
-                href="/login"
-                className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition-all"
-                title="Currently in Demo Mode — Sign in for your private workspace"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>Sign In</span>
-              </Link>
-            )}
           </div>
         </div>
       </header>
 
-      {/* Mobile Top Header */}
-      <div className="md:hidden px-4 py-2 flex items-center justify-between text-xs border-b bg-white border-slate-200 text-slate-900">
-        <div className="flex items-center p-0.5 rounded-xl border bg-slate-100 border-slate-200 text-[11px] font-bold">
-          <span className="px-2.5 py-1 rounded-lg bg-white text-blue-700 shadow-2xs">🏠 Ghar</span>
-          <button
-            onClick={() => {
-              playSuccessChime();
-              switchToVendor();
-            }}
-            className="px-2.5 py-1 rounded-lg text-slate-500"
-          >
-            🛵 Vyapari
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => setShowMemberModal(true)}
-            className="text-[11px] font-bold text-slate-800 bg-slate-50 border border-slate-200 px-2 py-1 rounded-lg"
-          >
-            👤 {activeMember.name}
-          </button>
-          <button
-            onClick={copyHouseholdInvite}
-            className="text-[11px] font-mono font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-1 rounded-lg flex items-center gap-1"
-          >
-            <span>{household.syncCode}</span>
-            {copied ? <Check className="w-3 h-3 text-emerald-600" /> : <Share2 className="w-3 h-3 text-blue-400" />}
-          </button>
-          {account ? (
+      {/* Mobile Top Bar — Single Clean Row */}
+      <header className="md:hidden sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 h-14 flex items-center justify-between gap-2 print:hidden">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold">
+            <span className="px-2.5 py-1 rounded-lg bg-white text-blue-700 shadow-2xs">Ghar</span>
             <button
-              onClick={() => logout()}
-              className="p-1.5 rounded-lg bg-slate-100 text-slate-600 hover:text-rose-600"
-              title={`Sign out (${account.displayName})`}
+              onClick={() => {
+                playSuccessChime();
+                switchToVendor();
+              }}
+              className="px-2.5 py-1 rounded-lg text-slate-500"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              Vyapari
             </button>
-          ) : (
-            <Link
-              href="/login"
-              className="text-[11px] font-bold bg-slate-900 text-white px-2 py-1 rounded-lg flex items-center gap-1"
-            >
-              <LogIn className="w-3 h-3" />
-            </Link>
-          )}
+          </div>
         </div>
-      </div>
 
-      {/* Mobile Bottom Navbar */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 backdrop-blur-md px-2 py-1 shadow-lg border-t bg-white/95 border-slate-200 text-slate-500">
-        <div className="flex justify-around items-center max-w-md mx-auto">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setMenuOpen((o) => !o)}
+            className="flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800"
+          >
+            <span className="w-6 h-6 rounded-lg bg-blue-600 text-white text-[11px] font-black flex items-center justify-center">
+              {initials}
+            </span>
+            <span className="max-w-[72px] truncate">{activeMember.name}</span>
+            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+          </button>
+        </div>
+      </header>
+
+      {/* Mobile Profile Drawer */}
+      {menuOpen && (
+        <div className="md:hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 animate-fade-in">
+          <div className="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">{household.name}</h3>
+                <p className="text-xs text-slate-500">Sync Code: <span className="font-mono font-bold text-blue-700">{household.syncCode}</span></p>
+              </div>
+              <button
+                onClick={copyHouseholdInvite}
+                className="text-xs font-bold px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1"
+              >
+                {copied ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+                <span>{copied ? 'Copied' : 'Invite'}</span>
+              </button>
+            </div>
+
+            <div>
+              <p className="text-xs font-bold text-slate-500 mb-2">Who is logging?</p>
+              <div className="grid grid-cols-2 gap-2">
+                {members.map((m) => (
+                  <button
+                    key={m.id}
+                    onClick={() => handleMemberPick(m.id)}
+                    className={`px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between ${
+                      activeMember.id === m.id
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    <span className="truncate">{m.name}</span>
+                    {activeMember.id === m.id && <Check className="w-3.5 h-3.5" />}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
+              {account ? (
+                <button
+                  onClick={() => {
+                    setMenuOpen(false);
+                    logout();
+                  }}
+                  className="flex-1 py-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>Sign Out ({account.displayName})</span>
+                </button>
+              ) : (
+                <Link
+                  href="/login"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex-1 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>Sign In / Register</span>
+                </Link>
+              )}
+              <button
+                onClick={() => setMenuOpen(false)}
+                className="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Bottom Tab Bar */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 pt-1.5 pb-safe shadow-lg print:hidden">
+        <div className="grid grid-cols-4 max-w-md mx-auto">
           {HOUSEHOLD_NAV.map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;
@@ -217,51 +326,17 @@ export default function HouseholdNavbar() {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex flex-col items-center py-1.5 px-3 rounded-xl transition-all ${
-                  isActive ? 'text-blue-600 font-bold' : 'hover:text-slate-900 font-medium'
+                className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-colors ${
+                  isActive ? 'text-blue-600 font-bold' : 'text-slate-500 font-medium'
                 }`}
               >
-                <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5]' : 'stroke-2'}`} />
-                <span className="text-[10px] mt-1">{item.label}</span>
+                <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5]' : 'stroke-[1.8]'}`} />
+                <span className="text-[11px] mt-0.5">{item.label}</span>
               </Link>
             );
           })}
         </div>
       </nav>
-
-      {/* Persisted Family Member Switcher Modal */}
-      {showMemberModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white w-full max-w-xs rounded-3xl p-5 shadow-2xl border border-slate-200">
-            <h3 className="text-sm font-bold text-slate-900 mb-1">Aap Kaun Hain? (Active Member)</h3>
-            <p className="text-xs text-slate-400 mb-3">Har entry ke saath aapka naam DB mein record hoga</p>
-
-            <div className="space-y-1.5 max-h-60 overflow-y-auto">
-              {members.map((m) => (
-                <button
-                  key={m.id}
-                  onClick={() => handleMemberPick(m.id)}
-                  className={`w-full p-2.5 rounded-xl text-xs font-bold text-left flex items-center justify-between transition-all ${
-                    activeMember.id === m.id
-                      ? 'bg-blue-600 text-white shadow-2xs'
-                      : 'bg-slate-50 hover:bg-slate-100 text-slate-800'
-                  }`}
-                >
-                  <span>{m.name}</span>
-                  {activeMember.id === m.id && <Check className="w-4 h-4" />}
-                </button>
-              ))}
-            </div>
-
-            <button
-              onClick={() => setShowMemberModal(false)}
-              className="w-full mt-3 text-xs font-semibold text-slate-500 hover:text-slate-800 py-1.5"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
     </>
   );
 }

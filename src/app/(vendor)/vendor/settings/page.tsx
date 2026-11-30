@@ -159,20 +159,18 @@ export default function VendorSettingsPage() {
 
   return (
     <div className="space-y-6 text-slate-900">
-      <div className="bg-slate-900 text-white rounded-3xl p-6 shadow-xl border border-slate-800">
-        <div className="flex items-center gap-3">
-          <span className="text-3xl p-2 bg-emerald-500/20 text-emerald-400 rounded-2xl border border-emerald-500/30">
-            {trade.icon}
-          </span>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-              Vyapari Route & Business Settings
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-400 font-medium mt-0.5">
-              Manage your business profile, multiple delivery routes, flat directory, rate card & UPI ID.
-            </p>
-          </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
+            Business Settings &amp; Routes
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            {businessName} • Manage rates, UPI phone, delivery routes, and apartment flats
+          </p>
         </div>
+        <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 self-start sm:self-auto">
+          {trade.icon} ₹{merchantRate}/{trade.label}
+        </span>
       </div>
 
       {/* SECTION 1: Business Profile */}

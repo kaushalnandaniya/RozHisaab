@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import Link from 'next/link';
 import MicButton from '@/components/MicButton';
 import CustomerCalendarModal from '@/components/CustomerCalendarModal';
 import {
   Sparkles,
-  Building2,
   IndianRupee,
   Send,
   Plus,
@@ -14,7 +14,13 @@ import {
   Calendar,
   Link2,
   CheckCheck,
-  AlertTriangle
+  AlertTriangle,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  Pencil,
+  Check,
+  Wallet
 } from 'lucide-react';
 import { playSuccessChime } from '@/lib/chime';
 import confetti from 'canvas-confetti';
@@ -66,6 +72,8 @@ interface VendorDashboardProps {
   onOpenOnboarding: () => void;
 }
 
+type RouteFilter = 'all' | 'remaining' | 'done' | 'dues';
+
 export default function VendorDashboard({
   businessName,
   vendorCategory,
@@ -84,14 +92,23 @@ export default function VendorDashboard({
   onTranscript,
   onBulkDeliver,
   onRefreshCustomers,
-  onOpenOnboarding,
 }: VendorDashboardProps) {
   const [showAddCustomerModal, setShowAddCustomerModal] = useState(false);
   const [selectedCalendarCustomerId, setSelectedCalendarCustomerId] = useState<string | null>(null);
   const [quickBusyId, setQuickBusyId] = useState<string | null>(null);
-  const [linkingCustomer, setLinkingCustomer] = useState<Customer | null>(null);
-  const [linkCodeInput, setLinkCodeInput] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [routeFilter, setRouteFilter] = useState<RouteFilter>('all');
 
+  // Edit flat modal (flatNumber, name, phone, dailyQuantity, linkedHouseholdCode)
+  const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
+  const [editFlat, setEditFlat] = useState('');
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editQty, setEditQty] = useState('1');
+  const [editSyncCode, setEditSyncCode] = useState('');
+  const [editSaving, setEditSaving] = useState(false);
+
+  // Add flat modal
   const [newFlat, setNewFlat] = useState('');
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
@@ -107,33 +124,29 @@ export default function VendorDashboard({
 
   const trade = tradeMeta(vendorCategory);
   const today = todayISO();
+  const yesterday = shiftISODate(today, -1);
+  const isToday = selectedDate === today;
+  const isYesterday = selectedDate === yesterday;
+  const dateHeading = isToday ? 'Today' : isYesterday ? 'Yesterday' : formatDayLabel(selectedDate);
 
-  const dateStrip = [0, -1, -2, -3, -4].map((offset) => {
-    const iso = shiftISODate(today, offset);
-    return {
-      date: iso,
-      label: offset === 0 ? `Aaj (${formatDayLabel(iso)})` : formatDayLabel(iso),
-    };
-  });
-
-  const vendorPresets = [
-    { label: '➕ Add 405 Nandaniya Ji', text: 'Add 405 flat number Nandaniya ji' },
-    { label: '➕ 405 नंदानिया जी (Hindi)', text: 'फ्लैट 405 नंदानिया जी को जोड़ो' },
-    { label: `${trade.icon} Gupta Ji 2 Extra`, text: `Gupta ji ko 2 ${trade.spokenUnit} extra diya aaj` },
+  const voiceExamples = [
     {
-      label: '🛵 Route Run (402, 501, 104)',
-      text: vendorCategory === 'water'
-        ? 'Flat 402 do can, Flat 501 ek can, Flat 104 chhutti'
-        : vendorCategory === 'tiffin'
-        ? 'Flat 402 do tiffin, Flat 501 ek tiffin, Flat 104 chhutti'
-        : 'Flat 402 dedh litre, Flat 501 do litre, Flat 104 chhutti'
+      label: '🛵 Multi-Flat Round',
+      text:
+        vendorCategory === 'water'
+          ? 'Flat 402 do can, Flat 501 ek can, Flat 104 chhutti'
+          : vendorCategory === 'tiffin'
+          ? 'Flat 402 do tiffin, Flat 501 ek tiffin, Flat 104 chhutti'
+          : 'Flat 402 dedh litre, Flat 501 do litre, Flat 104 chhutti',
     },
-    { label: '❓ Flat 402 Balance', text: 'Flat 402 ka kitna pending balance hai?' },
+    { label: `${trade.icon} Extra Delivery`, text: `Gupta ji ko 2 ${trade.spokenUnit} extra diya aaj` },
+    { label: '➕ Add New Flat', text: 'Add 405 flat number Nandaniya ji' },
+    { label: '❓ Flat Balance', text: 'Flat 402 ka kitna pending balance hai?' },
     { label: '💰 Total Vasooli', text: 'Total vasooli kitni baaki hai?' },
-    { label: '↩️ Undo Last Delivery', text: 'Arrey galat ho gaya, cancel karo' },
+    { label: '↩️ Undo Last', text: 'Arrey galat ho gaya, cancel karo' },
   ];
 
-  // Aggregate all deliveries on `selectedDate` per customer (no hidden duplicate rows)
+  // Aggregate all deliveries on `selectedDate` per customer
   const getDayAggregate = (c: Customer) => {
     const rows = (c.deliveries || []).filter((d) => d.deliveryDate === selectedDate);
     if (rows.length === 0) return null;
@@ -160,28 +173,86 @@ export default function VendorDashboard({
     };
   };
 
-  // Real KPI stats computed strictly from DB deliveries on `selectedDate`
   let deliveredFlatsCount = 0;
   let absentFlatsCount = 0;
   let eligibleBulkCount = 0;
+  let remainingCount = 0;
+  let duesCount = 0;
   for (const c of customers) {
+    if ((c.pendingBalance || 0) > 0) duesCount += 1;
     const agg = getDayAggregate(c);
     if (!agg) {
+      remainingCount += 1;
       if (c.dailyQuantity > 0) eligibleBulkCount += 1;
       continue;
     }
     if (agg.isAbsent) absentFlatsCount += 1;
     else if (agg.totalQty > 0) deliveredFlatsCount += 1;
   }
+
+  const completedCount = deliveredFlatsCount + absentFlatsCount;
+  const completionPct = customers.length > 0 ? Math.round((completedCount / customers.length) * 100) : 0;
   const totalReceivables = customers.reduce((sum, c) => sum + (c.pendingBalance || 0), 0);
 
-  // Derive live customer object for calendar modal so updates reflect immediately
+  const filteredCustomers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return customers.filter((c) => {
+      if (q) {
+        const hay = `${c.flatNumber} ${c.customerName} ${c.phone || ''} ${c.linkedHouseholdCode || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      const agg = getDayAggregate(c);
+      if (routeFilter === 'remaining') return !agg;
+      if (routeFilter === 'done') return Boolean(agg);
+      if (routeFilter === 'dues') return (c.pendingBalance || 0) > 0;
+      return true;
+    });
+  }, [customers, searchQuery, routeFilter, selectedDate]);
+
   const selectedCalendarCustomer = selectedCalendarCustomerId
     ? customers.find((c) => c.id === selectedCalendarCustomerId) || null
     : null;
 
-  // Direct API quick-log scoped to the exact customer.id & selectedDate (never goes through voice parser)
-  const handleQuickLog = async (customer: Customer, qty: number, isAbsent: boolean = false) => {
+  const openEditModal = (c: Customer) => {
+    setEditingCustomer(c);
+    setEditFlat(c.flatNumber);
+    setEditName(c.customerName);
+    setEditPhone(c.phone || '');
+    setEditQty(String(c.dailyQuantity));
+    setEditSyncCode(c.linkedHouseholdCode || '');
+  };
+
+  const handleSaveEditCustomer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCustomer) return;
+    setEditSaving(true);
+    try {
+      await fetch('/api/vendor/customers', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerId: editingCustomer.id,
+          flatNumber: editFlat.trim() || editingCustomer.flatNumber,
+          customerName: editName.trim() || 'Resident',
+          phone: editPhone.trim(),
+          dailyQuantity: parseFloat(editQty) || 0,
+          linkedHouseholdCode: editSyncCode.trim().toUpperCase(),
+        }),
+      });
+      playSuccessChime();
+      setEditingCustomer(null);
+      await onRefreshCustomers();
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const handleQuickLog = async (
+    customer: Customer,
+    qty: number,
+    isAbsent: boolean = false,
+    mode: 'add' | 'set' = 'add'
+  ) => {
     setQuickBusyId(customer.id);
     try {
       const res = await fetch('/api/vendor/customers', {
@@ -192,12 +263,12 @@ export default function VendorDashboard({
           deliveryDate: selectedDate,
           quantity: isAbsent ? 0 : qty,
           action: isAbsent ? 'absent' : 'received',
-          mode: isAbsent ? 'set' : 'add'
-        })
+          mode: isAbsent ? 'set' : mode,
+        }),
       });
       if (res.ok) {
         playSuccessChime();
-        confetti({ particleCount: 25, spread: 55, origin: { y: 0.8 } });
+        confetti({ particleCount: 20, spread: 50, origin: { y: 0.85 } });
         await onRefreshCustomers();
       }
     } catch (e) {
@@ -222,8 +293,8 @@ export default function VendorDashboard({
           deliveryDate: date,
           quantity,
           action,
-          mode: 'set'
-        })
+          mode: 'set',
+        }),
       });
       await onRefreshCustomers();
     } catch (e) {
@@ -246,8 +317,8 @@ export default function VendorDashboard({
           phone: newPhone.trim() || undefined,
           dailyQuantity: parseFloat(newQty) || 0,
           linkedHouseholdCode: newSyncCode.trim().toUpperCase() || undefined,
-          pendingBalance: 0
-        })
+          pendingBalance: 0,
+        }),
       });
 
       const data = await res.json();
@@ -270,23 +341,6 @@ export default function VendorDashboard({
     }
   };
 
-  const handleSaveHouseholdLink = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!linkingCustomer) return;
-    await fetch('/api/vendor/customers', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        customerId: linkingCustomer.id,
-        linkedHouseholdCode: linkCodeInput.trim().toUpperCase() || '',
-      }),
-    });
-    playSuccessChime();
-    setLinkingCustomer(null);
-    setLinkCodeInput('');
-    await onRefreshCustomers();
-  };
-
   const getWhatsAppInvoiceLink = (c: Customer) => {
     const cleanUpi = merchantUpiPhone ? merchantUpiPhone.replace(/[^0-9]/g, '') : '';
     const upiLine =
@@ -298,7 +352,7 @@ export default function VendorDashboard({
         ? `${trade.icon} Daily Supply: ${formatQty(c.dailyQuantity)} ${trade.short}/day (Rate: ₹${merchantRate}/${trade.label})\n`
         : `${trade.icon} Rate: ₹${merchantRate}/${trade.label}\n`;
 
-    const text = `🙏 *Namaste ${c.customerName}*,\n\n*${businessName} - Bill Summary* 📋\nDelivery Route: ${routeName}\n${c.flatNumber}\n-----------------------------------\n${dailyLine}💰 *Total Pending Balance:* ₹${c.pendingBalance.toFixed(0)}${upiLine}\n\n_Generated via RozHisaab Vyapari Console_`;
+    const text = `🙏 *Namaste ${c.customerName}*,\n\n*${businessName} - Bill Summary* 📋\nRoute: ${routeName}\n${c.flatNumber}\n-----------------------------------\n${dailyLine}💰 *Total Pending Balance:* ₹${c.pendingBalance.toFixed(0)}${upiLine}\n\n_Generated via RozHisaab_`;
     const cleanPhone = c.phone ? c.phone.replace(/[^0-9]/g, '') : '';
     const formattedPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
     return `https://wa.me/${formattedPhone}?text=${encodeURIComponent(text)}`;
@@ -306,173 +360,145 @@ export default function VendorDashboard({
 
   return (
     <div className="space-y-6">
-
-      {/* Top Merchant Commercial Header */}
-      <div className="bg-slate-900 text-white rounded-3xl p-5 sm:p-6 shadow-xl border border-slate-800 relative overflow-hidden">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-2xl text-emerald-400">
-              {trade.icon}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">{businessName}</h1>
-                <span className="text-[10px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                  Vyapari Console
-                </span>
-              </div>
-              <p className="text-xs sm:text-sm text-slate-400 font-medium flex items-center gap-1.5 mt-0.5">
-                <Building2 className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Route: <strong>{routeName}</strong> • ₹{merchantRate}/{trade.label}</span>
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {onBulkDeliver && (
-              <button
-                onClick={() => onBulkDeliver()}
-                disabled={bulkBusy || eligibleBulkCount === 0}
-                className="bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-500 active:scale-95 text-white text-xs font-black px-3.5 py-2 rounded-xl shadow-md transition-all flex items-center gap-1.5 border border-blue-500/40 disabled:border-slate-700"
-                title={`Log regular daily quantity for all ${eligibleBulkCount} unlogged flats on ${formatDayLabel(selectedDate)}`}
-              >
-                <CheckCheck className="w-4 h-4" />
-                <span>
-                  {bulkBusy
-                    ? 'Delivering...'
-                    : eligibleBulkCount > 0
-                    ? `Mark Route Delivered (${eligibleBulkCount})`
-                    : 'Route All Logged'}
-                </span>
-              </button>
-            )}
-            <button
-              onClick={onOpenOnboarding}
-              className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold px-3 py-2 rounded-xl border border-slate-700 transition-all flex items-center gap-1.5"
-            >
-              <span>⚙️ Route Setup</span>
-            </button>
-            <button
-              onClick={() => {
-                setAddError(null);
-                setShowAddCustomerModal(true);
-              }}
-              className="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-xs font-black px-3.5 py-2 rounded-xl shadow-md shadow-emerald-600/30 transition-all flex items-center gap-1"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Flat</span>
-            </button>
-          </div>
+      {/* Top Clean Header & Primary Actions */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
+            {routeName}
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            {businessName} • Rate ₹{merchantRate}/{trade.label} • {dateHeading}
+          </p>
         </div>
 
-        {/* Top 4 Live KPI Metrics Bar */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-4 border-t border-slate-800">
-          <div className="bg-slate-800/60 rounded-2xl p-3 border border-slate-700/50">
-            <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Total Route Flats</span>
-            <span className="text-xl font-black text-white mt-0.5 block">{customers.length} Flats</span>
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {onBulkDeliver && (
+            <button
+              type="button"
+              onClick={() => onBulkDeliver()}
+              disabled={bulkBusy || eligibleBulkCount === 0}
+              className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-500 active:scale-95 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-xs transition-all flex items-center gap-1.5"
+              title={`Deliver regular daily quantity to ${eligibleBulkCount} unlogged flats`}
+            >
+              <CheckCheck className="w-4 h-4" />
+              <span>
+                {bulkBusy
+                  ? 'Logging...'
+                  : eligibleBulkCount > 0
+                  ? `Mark ${eligibleBulkCount} Regulars Delivered`
+                  : 'All Regulars Logged'}
+              </span>
+            </button>
+          )}
 
-          <div className="bg-slate-800/60 rounded-2xl p-3 border border-slate-700/50">
-            <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
-              Deliveries ({formatDayLabel(selectedDate)})
-            </span>
-            <span className="text-xl font-black text-emerald-400 mt-0.5 block">
-              {deliveredFlatsCount} / {customers.length} Done
-            </span>
-          </div>
-
-          <div className="bg-slate-800/60 rounded-2xl p-3 border border-slate-700/50">
-            <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Flats on Leave</span>
-            <span className="text-xl font-black text-amber-400 mt-0.5 block">
-              {absentFlatsCount} Chhutti
-            </span>
-          </div>
-
-          <div className="bg-slate-800/60 rounded-2xl p-3 border border-slate-700/50">
-            <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Total Vasooli Due</span>
-            <span className="text-xl font-black text-emerald-400 mt-0.5 flex items-center">
-              <IndianRupee className="w-4 h-4" />
-              {totalReceivables.toFixed(0)}
-            </span>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setAddError(null);
+              setShowAddCustomerModal(true);
+            }}
+            className="bg-white hover:bg-slate-50 active:scale-95 text-slate-800 border border-slate-200 text-xs font-bold px-3.5 py-2.5 rounded-xl shadow-2xs transition-all flex items-center gap-1.5"
+          >
+            <Plus className="w-4 h-4 text-emerald-600" />
+            <span>Add Flat</span>
+          </button>
         </div>
       </div>
 
-      {/* 2-Column Responsive Route Workspace */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+      {/* 4 Clean KPI Cards + Route Progress */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">Round Progress</span>
+            <span className="text-xs font-extrabold text-emerald-700 tabular-nums">{completionPct}%</span>
+          </div>
+          <div className="text-xl font-extrabold text-slate-900 tabular-nums mt-1">
+            {completedCount} / {customers.length} flats
+          </div>
+          <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mt-2">
+            <div
+              className="h-full bg-emerald-600 rounded-full transition-all duration-300"
+              style={{ width: `${completionPct}%` }}
+            />
+          </div>
+        </div>
 
-        {/* ================= LEFT COLUMN: VENDOR VOICE ROUTE STATION ================= */}
-        <div className="md:col-span-5 space-y-4 md:sticky md:top-24">
-          <div className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-xs">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs">
+          <span className="text-xs font-semibold text-slate-500 block">Remaining ({dateHeading})</span>
+          <span className="text-2xl font-extrabold text-slate-900 tabular-nums mt-0.5 block">
+            {remainingCount}
+          </span>
+          <span className="text-[11px] text-slate-400 font-medium">Not logged yet</span>
+        </div>
+
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs">
+          <span className="text-xs font-semibold text-slate-500 block">On Leave (Chhutti)</span>
+          <span className="text-2xl font-extrabold text-amber-600 tabular-nums mt-0.5 block">
+            {absentFlatsCount}
+          </span>
+          <span className="text-[11px] text-slate-400 font-medium">{deliveredFlatsCount} delivered</span>
+        </div>
+
+        <Link
+          href="/vendor/invoices"
+          className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl p-4 shadow-sm shadow-emerald-600/15 transition-all flex flex-col justify-between"
+        >
+          <span className="text-xs font-semibold text-emerald-100">Total Vasooli Due</span>
+          <div className="text-2xl font-extrabold tabular-nums flex items-center mt-0.5">
+            <IndianRupee className="w-5 h-5 stroke-[2.5]" />
+            <span>{totalReceivables.toFixed(0)}</span>
+          </div>
+          <span className="text-[11px] text-emerald-100 font-medium">{duesCount} flats with dues →</span>
+        </Link>
+      </div>
+
+      {/* Main 2-Column Workspace */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* LEFT COLUMN: Clean Voice Route Station */}
+        <div className="lg:col-span-5 space-y-4 lg:sticky lg:top-20">
+          <div className="bg-white border border-slate-200/90 rounded-3xl p-5 shadow-2xs">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <span className="text-xl">🎙️</span>
-                <div>
-                  <h2 className="text-sm font-black text-slate-900 tracking-tight">Route Voice Station</h2>
-                  <p className="text-[11px] text-slate-400 font-medium">
-                    Logging for <strong>{formatDayLabel(selectedDate)}</strong>
-                  </p>
-                </div>
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-900">Voice Route Log</h2>
+                <p className="text-xs text-slate-500">Speak multiple flats at once or ask dues</p>
               </div>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                Voice Ready
+              <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700">
+                {dateHeading}
               </span>
             </div>
 
-            {/* Mic Button */}
             <MicButton
               onTranscriptComplete={onTranscript}
               isProcessing={isProcessing}
               variant="vendor"
+              examples={voiceExamples}
             />
-
-            {/* Vendor Voice Presets */}
-            <div className="pt-2 border-t border-slate-100">
-              <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-2 flex items-center gap-1">
-                <Sparkles className="w-3 h-3 text-emerald-600" />
-                Tap-to-Test Voice Presets (Hindi & Hinglish):
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {vendorPresets.map((p, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => onTranscript(p.text)}
-                    disabled={isProcessing}
-                    className="text-[11px] bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-slate-800 px-2.5 py-1.5 rounded-xl shadow-2xs active:scale-95 transition-all text-left flex items-center gap-1 font-semibold"
-                  >
-                    <span>{p.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
           </div>
 
-          {/* Vendor Voice Q&A Answer Card */}
           {queryAnswer && (
-            <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 rounded-3xl p-5 shadow-xs animate-fade-in">
-              <div className="flex items-center gap-2 text-amber-900 font-black text-xs mb-1">
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 shadow-2xs animate-fade-in">
+              <div className="flex items-center gap-2 text-amber-900 font-extrabold text-xs mb-1">
                 <Sparkles className="w-4 h-4 text-amber-600" />
                 <span>{queryAnswer.title}</span>
               </div>
-              <p className="text-xs text-amber-950 font-medium">{queryAnswer.summary}</p>
+              <p className="text-sm text-amber-950 font-medium leading-relaxed">{queryAnswer.summary}</p>
             </div>
           )}
 
-          {/* Spoken Batch Route Delivery Notice */}
           {vendorBatchNotice && (
-            <div className="bg-emerald-50 border border-emerald-200 rounded-3xl p-4 shadow-xs animate-fade-in">
-              <div className="flex items-center gap-1.5 text-emerald-900 font-black text-xs mb-2">
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 shadow-2xs animate-fade-in space-y-2">
+              <div className="flex items-center gap-1.5 text-emerald-900 font-extrabold text-xs">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span>Delivery & Balance Updated Live!</span>
+                <span>Route Updated ({vendorBatchNotice.length} flat{vendorBatchNotice.length === 1 ? '' : 's'})</span>
               </div>
               <div className="space-y-1">
                 {vendorBatchNotice.map((d, i) => (
-                  <div key={i} className="text-xs text-emerald-800 flex items-center justify-between">
-                    <span className="font-bold">{d.customerName || d.flatNumber}:</span>
-                    <span>
+                  <div key={i} className="text-xs text-emerald-900 flex items-center justify-between">
+                    <span className="font-bold">{d.flatNumber || d.customerName}</span>
+                    <span className="tabular-nums">
                       {d.action === 'absent'
-                        ? '🏖️ Chhutti'
-                        : `${trade.icon} ${formatQty(d.quantity)} ${trade.short} ${d.isExtra ? '(Extra)' : ''} Delivered`}
+                        ? 'Chhutti'
+                        : `${formatQty(d.quantity)} ${trade.short}${d.isExtra ? ' (Extra)' : ''}`}
                     </span>
                   </div>
                 ))}
@@ -480,256 +506,332 @@ export default function VendorDashboard({
             </div>
           )}
 
-          {/* New Customer / Flat Added Celebration Notice */}
           {addedCustomerNotice && (
-            <div className="bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-300 rounded-3xl p-4 shadow-xs animate-fade-in">
-              <div className="flex items-center gap-2 text-emerald-950 font-black text-xs mb-1">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span>Naya Flat Delivery Route Mein Jud Gaya!</span>
-              </div>
-              <div className="text-xs text-emerald-900 font-semibold mt-1">
-                <span className="font-black text-emerald-950 px-2 py-0.5 bg-emerald-100 rounded-md font-mono mr-1.5">
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 shadow-2xs animate-fade-in">
+              <p className="text-xs font-extrabold text-emerald-900 mb-1">Flat Added to Route</p>
+              <p className="text-sm text-emerald-900 font-semibold">
+                <span className="font-mono font-black px-2 py-0.5 bg-white border border-emerald-200 rounded-lg mr-2">
                   {addedCustomerNotice.flatNumber}
                 </span>
-                <span>{addedCustomerNotice.customerName}</span>
-                {addedCustomerNotice.dailyQuantity > 0 ? (
-                  <span className="text-slate-500 text-[11px] ml-1.5">
-                    (Daily Supply: <strong>{formatQty(addedCustomerNotice.dailyQuantity)} {trade.short}</strong>)
-                  </span>
-                ) : (
-                  <span className="text-slate-500 text-[11px] ml-1.5">
-                    (No daily quantity forced • Balance ₹0)
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-emerald-700 font-medium mt-1.5">
-                Aap jab delivery denge, tabhi hisaab aur balance update hoga.
+                {addedCustomerNotice.customerName}
               </p>
             </div>
           )}
-
-          {/* Spoken Voice Syntax Guide */}
-          <div className="bg-slate-900 text-slate-200 rounded-3xl p-4 text-xs border border-slate-800 shadow-xs">
-            <h4 className="font-black text-white flex items-center gap-1.5 mb-2">
-              <span>🛵 Voice Delivery Examples:</span>
-            </h4>
-            <div className="space-y-1.5 text-[11px] text-slate-300">
-              <p className="bg-slate-800/80 p-2 rounded-xl font-mono text-[10px] text-emerald-400">
-                "Gupta ji को 2 {trade.short} extra दिया आज"
-              </p>
-              <p className="bg-slate-800/80 p-2 rounded-xl font-mono text-[10px] text-emerald-400">
-                "Flat 402 ka kitna pending balance hai?"
-              </p>
-              <ul className="pl-3 list-disc space-y-1 text-slate-400 text-[10px]">
-                <li>Customer name ya Flat bolkar turant balance update hota hai</li>
-                <li>Devanagari, Gujarati aur Hinglish sabhi support hote hain</li>
-                <li>Har delivery tarikh-wise calendar card mein save hoti hai</li>
-              </ul>
-            </div>
-          </div>
         </div>
 
-        {/* ================= RIGHT COLUMN: APARTMENT ROUTE RUN SHEET & CALENDAR ================= */}
-        <div className="md:col-span-7 space-y-4">
-
-          {/* Dynamic IST Tarikh / Date Strip */}
-          <div className="bg-white border border-slate-200/80 rounded-3xl p-4 shadow-xs flex items-center justify-between overflow-x-auto gap-2">
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-black text-slate-700 flex items-center gap-1 mr-1">
-                <Calendar className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Tarikh:</span>
-              </span>
-              {dateStrip.map((d) => (
+        {/* RIGHT COLUMN: Searchable, Filterable Route Run Sheet */}
+        <div className="lg:col-span-7 space-y-4">
+          {/* Date + Search Controls */}
+          <div className="bg-white border border-slate-200/90 rounded-3xl p-4 shadow-2xs space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              {/* Date Navigator */}
+              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/70 self-start">
                 <button
-                  key={d.date}
-                  onClick={() => onSelectDate(d.date)}
-                  className={`text-xs font-bold px-3 py-1.5 rounded-xl transition-all whitespace-nowrap ${
-                    selectedDate === d.date
-                      ? 'bg-emerald-600 text-white shadow-2xs'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  type="button"
+                  onClick={() => onSelectDate(shiftISODate(selectedDate, -1))}
+                  className="p-1.5 rounded-lg hover:bg-white text-slate-600"
+                  title="Previous day"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectDate(today)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
+                    isToday ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {d.label}
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectDate(yesterday)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
+                    isYesterday ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Yesterday
+                </button>
+                <label className="relative flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold text-slate-600 hover:bg-white cursor-pointer">
+                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                  <span>{formatDayLabel(selectedDate)}</span>
+                  <input
+                    type="date"
+                    value={selectedDate}
+                    max={today}
+                    onChange={(e) => {
+                      if (e.target.value) onSelectDate(e.target.value);
+                    }}
+                    aria-label="Pick delivery date"
+                    className="absolute inset-0 opacity-0 cursor-pointer"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={selectedDate >= today}
+                  onClick={() => onSelectDate(shiftISODate(selectedDate, 1))}
+                  className="p-1.5 rounded-lg hover:bg-white text-slate-600 disabled:opacity-30"
+                  title="Next day"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Search Input */}
+              <div className="relative flex-1 sm:max-w-[230px]">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search flat or name..."
+                  className="w-full pl-9 pr-3 py-2 text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                />
+              </div>
+            </div>
+
+            {/* Filter Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pt-0.5">
+              {(
+                [
+                  { id: 'all', label: `All (${customers.length})` },
+                  { id: 'remaining', label: `Remaining (${remainingCount})` },
+                  { id: 'done', label: `Done (${completedCount})` },
+                  { id: 'dues', label: `Dues (${duesCount})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setRouteFilter(tab.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+                    routeFilter === tab.id
+                      ? 'bg-slate-900 text-white shadow-2xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                  }`}
+                >
+                  {tab.label}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Customer Cards Book */}
-          <div className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-xs space-y-3">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div>
-                <h3 className="text-sm font-black text-slate-900 tracking-tight">
-                  {routeName} — Route Customer Book
-                </h3>
-                <p className="text-[11px] text-slate-400 font-medium">
-                  Daily flat deliveries ({formatDayLabel(selectedDate)}) & monthly receivables
+          {/* Flat Delivery Cards */}
+          <div className="space-y-3">
+            {filteredCustomers.length === 0 ? (
+              <div className="bg-white border border-slate-200/90 rounded-3xl p-10 text-center space-y-2">
+                <p className="text-sm font-bold text-slate-800">
+                  {customers.length === 0
+                    ? 'No flats on this route yet'
+                    : routeFilter === 'remaining'
+                    ? `All flats are logged for ${dateHeading.toLowerCase()}!`
+                    : 'No flats match your filter'}
+                </p>
+                <p className="text-xs text-slate-500">
+                  {customers.length === 0
+                    ? 'Tap "Add Flat" above or say "Add Flat 405 Sharma Ji".'
+                    : 'Switch filter tabs or clear the search box to see all flats.'}
                 </p>
               </div>
-
-              <span className="text-xs font-black text-emerald-600">
-                Total Vasooli: ₹{totalReceivables.toFixed(0)}
-              </span>
-            </div>
-
-            {/* Flat Customer Cards */}
-            <div className="space-y-3 mt-2">
-              {customers.map((c) => {
+            ) : (
+              filteredCustomers.map((c) => {
                 const agg = getDayAggregate(c);
                 const busy = quickBusyId === c.id;
+                const regularQty = c.dailyQuantity > 0 ? c.dailyQuantity : trade.quickSteps[0];
 
                 return (
                   <div
                     key={c.id}
-                    className="p-4 rounded-2xl border border-slate-200/80 bg-slate-50/50 hover:bg-slate-50 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    className={`bg-white border rounded-2xl p-4 shadow-2xs transition-all space-y-3 ${
+                      agg?.confirmationStatus === 'disputed'
+                        ? 'border-rose-300 bg-rose-50/20'
+                        : agg && !agg.isAbsent
+                        ? 'border-emerald-200/90'
+                        : 'border-slate-200/90'
+                    }`}
                   >
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-black bg-slate-900 text-white px-2 py-0.5 rounded-lg font-mono">
-                          {c.flatNumber}
-                        </span>
-                        <span className="text-xs font-bold text-slate-900">{c.customerName}</span>
-
-                        {agg && (
-                          <span className={`text-[9px] font-black px-2 py-0.5 rounded-md ${
-                            agg.isAbsent
-                              ? 'bg-amber-100 text-amber-800'
-                              : agg.isExtra
-                              ? 'bg-emerald-100 text-emerald-800 font-black'
-                              : 'bg-emerald-50 text-emerald-700'
-                          }`}>
-                            {agg.isAbsent
-                              ? '🏖️ Chhutti'
-                              : `${trade.icon} ${formatQty(agg.totalQty)} ${trade.short}${agg.isExtra ? ' (Extra)' : ''}`}
+                    {/* Top Row: Flat Identity + Balance */}
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-black bg-slate-900 text-white px-2.5 py-0.5 rounded-lg font-mono">
+                            {c.flatNumber}
                           </span>
-                        )}
+                          <span className="text-sm font-extrabold text-slate-900 truncate">
+                            {c.customerName}
+                          </span>
 
-                        {c.linkedHouseholdCode && (
+                          {agg && (
+                            <span
+                              className={`text-[11px] font-bold px-2 py-0.5 rounded-lg ${
+                                agg.isAbsent
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : agg.isExtra
+                                  ? 'bg-emerald-100 text-emerald-900'
+                                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              }`}
+                            >
+                              {agg.isAbsent
+                                ? 'Chhutti'
+                                : `✓ ${formatQty(agg.totalQty)} ${trade.short}${agg.isExtra ? ' (Extra)' : ''}`}
+                            </span>
+                          )}
+
+                          {c.linkedHouseholdCode && (
+                            <span
+                              className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 inline-flex items-center gap-1"
+                              title="Linked to Household Sync Code"
+                            >
+                              <Link2 className="w-3 h-3" />
+                              {c.linkedHouseholdCode}
+                            </span>
+                          )}
+
+                          {agg?.confirmationStatus === 'pending' && (
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
+                              ⏳ Pending
+                            </span>
+                          )}
+                          {agg?.confirmationStatus === 'confirmed' && (
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800">
+                              ✓ Confirmed
+                            </span>
+                          )}
+                          {agg?.confirmationStatus === 'disputed' && (
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-rose-100 text-rose-800 inline-flex items-center gap-1">
+                              <AlertTriangle className="w-3 h-3" />
+                              Disputed
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="text-xs text-slate-500">
+                          Regular:{' '}
+                          <strong className="text-slate-700">
+                            {c.dailyQuantity > 0 ? `${formatQty(c.dailyQuantity)} ${trade.short}/day` : 'On demand'}
+                          </strong>
+                          {c.phone ? ` • ${c.phone}` : ''}
+                        </p>
+
+                        {agg?.confirmationStatus === 'disputed' && agg.disputeNote && (
+                          <p className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-2.5 py-1.5 inline-block">
+                            Household note: {agg.disputeNote}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="text-right flex-shrink-0">
+                        <span className="text-[11px] text-slate-400 font-semibold block">Due</span>
+                        <span
+                          className={`text-base font-extrabold tabular-nums ${
+                            c.pendingBalance > 0 ? 'text-emerald-700' : 'text-slate-400'
+                          }`}
+                        >
+                          ₹{c.pendingBalance.toFixed(0)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Bottom Row: Clean 1-Tap Delivery Controls + Utilities */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {/* Primary 1-Tap Regular Quantity Button when not yet logged */}
+                        {!agg ? (
                           <button
-                            onClick={() => {
-                              setLinkingCustomer(c);
-                              setLinkCodeInput(c.linkedHouseholdCode || '');
-                            }}
-                            className="text-[9px] font-mono font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 flex items-center gap-1"
-                            title="2-Sided Linked Household Code (click to edit)"
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleQuickLog(c, regularQty, false, 'set')}
+                            className="text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white flex items-center gap-1 shadow-2xs transition-all disabled:opacity-50"
                           >
-                            <Link2 className="w-2.5 h-2.5" />
-                            <span>{c.linkedHouseholdCode}</span>
+                            <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                            <span>Deliver {formatQty(regularQty)} {trade.short}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleQuickLog(c, trade.quickSteps[0], false, 'add')}
+                            className="text-xs font-bold px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 active:scale-95 transition-all disabled:opacity-50"
+                          >
+                            +{formatQty(trade.quickSteps[0])} {trade.short} Extra
                           </button>
                         )}
 
-                        {agg?.confirmationStatus === 'pending' && (
-                          <span className="text-[9px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-                            ⏳ Awaiting Confirm
-                          </span>
+                        {trade.quickSteps.slice(0, 2).map((step) =>
+                          !agg && step === regularQty ? null : (
+                            <button
+                              key={step}
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleQuickLog(c, step, false, 'add')}
+                              className="text-xs font-bold px-2.5 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 active:scale-95 transition-all disabled:opacity-50"
+                            >
+                              +{formatQty(step)}{trade.short === 'L' ? 'L' : ` ${trade.short}`}
+                            </button>
+                          )
                         )}
-                        {agg?.confirmationStatus === 'confirmed' && (
-                          <span className="text-[9px] font-bold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">
-                            ✅ Confirmed
-                          </span>
-                        )}
-                        {agg?.confirmationStatus === 'disputed' && (
-                          <span
-                            className="text-[9px] font-bold px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-200 flex items-center gap-1"
-                            title={agg.disputeNote || 'Disputed by household'}
-                          >
-                            <AlertTriangle className="w-2.5 h-2.5" />
-                            <span>Disputed</span>
-                          </span>
-                        )}
-                      </div>
 
-                      {agg?.confirmationStatus === 'disputed' && agg.disputeNote && (
-                        <p className="text-[10px] font-semibold text-rose-700 mt-1">
-                          ⚠️ Household note: {agg.disputeNote}
-                        </p>
-                      )}
-
-                      <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-500 font-medium flex-wrap">
-                        <span>
-                          Daily: <strong>{c.dailyQuantity > 0 ? `${formatQty(c.dailyQuantity)} ${trade.short}` : 'On demand'}</strong>
-                        </span>
-                        <span>•</span>
-                        <span className="text-emerald-700 font-bold">
-                          Balance: ₹{c.pendingBalance.toFixed(0)}
-                        </span>
-                        {c.phone && (
-                          <>
-                            <span>•</span>
-                            <span className="text-slate-400 font-mono text-[10px]">{c.phone}</span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Quick 1-Tap Delivery & Calendar Buttons */}
-                    <div className="flex items-center gap-1.5 self-start sm:self-auto flex-wrap">
-                      {trade.quickSteps.map((step) => (
                         <button
-                          key={step}
+                          type="button"
                           disabled={busy}
-                          onClick={() => handleQuickLog(c, step)}
-                          className="text-[10px] font-bold px-2 py-1 bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border border-slate-200 rounded-lg active:scale-95 transition-all disabled:opacity-50"
+                          onClick={() => handleQuickLog(c, 0, true, 'set')}
+                          className="text-xs font-bold px-2.5 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-slate-600 hover:text-amber-800 border border-slate-200 hover:border-amber-200 active:scale-95 transition-all disabled:opacity-50"
                         >
-                          +{formatQty(step)}{trade.short === 'L' ? 'L' : ` ${trade.short}`}
+                          Chhutti
                         </button>
-                      ))}
-                      <button
-                        disabled={busy}
-                        onClick={() => handleQuickLog(c, 0, true)}
-                        className="text-[10px] font-bold px-2 py-1 bg-white hover:bg-amber-50 text-slate-500 hover:text-amber-700 border border-slate-200 rounded-lg active:scale-95 transition-all disabled:opacity-50"
-                      >
-                        Chhutti
-                      </button>
+                      </div>
 
-                      {/* Link Household Code Button */}
-                      {!c.linkedHouseholdCode && (
+                      <div className="flex items-center gap-1.5">
                         <button
-                          onClick={() => {
-                            setLinkingCustomer(c);
-                            setLinkCodeInput('');
-                          }}
-                          className="text-[10px] font-bold px-2 py-1 bg-white hover:bg-blue-50 text-slate-500 hover:text-blue-700 border border-slate-200 rounded-lg flex items-center gap-1 active:scale-95 transition-all"
-                          title="Link to Household Sync Code for 2-sided confirmation"
+                          type="button"
+                          onClick={() => openEditModal(c)}
+                          className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 transition-colors"
+                          title="Edit flat & household link"
+                          aria-label={`Edit ${c.flatNumber}`}
                         >
-                          <Link2 className="w-3 h-3" />
-                          <span>Link</span>
+                          <Pencil className="w-3.5 h-3.5" />
                         </button>
-                      )}
 
-                      {/* Monthly Calendar Card Button */}
-                      <button
-                        onClick={() => setSelectedCalendarCustomerId(c.id)}
-                        className="text-[10px] font-bold px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg flex items-center gap-1 active:scale-95 transition-all"
-                        title="View Monthly Delivery Calendar Card"
-                      >
-                        <Calendar className="w-3 h-3 text-blue-600" />
-                        <span>{trade.cardLabel}</span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCalendarCustomerId(c.id)}
+                          className="text-xs font-bold px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 flex items-center gap-1 transition-all"
+                          title="Monthly delivery calendar"
+                        >
+                          <Calendar className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Calendar</span>
+                        </button>
 
-                      {/* Send Bill Button */}
-                      <a
-                        href={getWhatsAppInvoiceLink(c)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-[10px] font-bold px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center gap-1 shadow-2xs active:scale-95 transition-all"
-                        title="Send WhatsApp Bill"
-                      >
-                        <Send className="w-2.5 h-2.5" />
-                        <span>Bill</span>
-                      </a>
+                        <Link
+                          href={`/vendor/invoices?customerId=${c.id}`}
+                          className="text-xs font-bold px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center gap-1 transition-all"
+                          title="Collect payment / QR receipt"
+                        >
+                          <Wallet className="w-3.5 h-3.5 text-emerald-700" />
+                          <span className="hidden sm:inline">Pay</span>
+                        </Link>
+
+                        <a
+                          href={getWhatsAppInvoiceLink(c)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs font-bold px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1 transition-all"
+                          title="Send bill on WhatsApp"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Bill</span>
+                        </a>
+                      </div>
                     </div>
                   </div>
                 );
-              })}
-            </div>
+              })
+            )}
           </div>
-
         </div>
-
       </div>
 
-      {/* Live Monthly Calendar Card Modal */}
+      {/* Live Monthly Calendar Modal */}
       {selectedCalendarCustomer && (
         <CustomerCalendarModal
           customer={selectedCalendarCustomer}
@@ -746,11 +848,15 @@ export default function VendorDashboard({
 
       {/* Add Customer Flat Modal */}
       {showAddCustomerModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-slate-200 text-slate-900">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-black text-slate-900">Add Flat to Delivery Route</h3>
-              <button onClick={() => setShowAddCustomerModal(false)} className="text-slate-400 hover:text-slate-700">
+        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
+          <div className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-slate-200 text-slate-900">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-extrabold text-slate-900">Add Flat to Route</h3>
+              <button
+                type="button"
+                onClick={() => setShowAddCustomerModal(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -761,133 +867,164 @@ export default function VendorDashboard({
               </div>
             )}
 
-            <form onSubmit={handleAddCustomer} className="space-y-3">
+            <form onSubmit={handleAddCustomer} className="space-y-3.5 text-xs">
               <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">Flat Number</label>
+                <label className="font-bold text-slate-700 block mb-1">Flat Number</label>
                 <input
                   type="text"
                   required
                   placeholder="e.g. Flat 602"
                   value={newFlat}
                   onChange={(e) => setNewFlat(e.target.value)}
-                  className="w-full text-xs font-bold text-slate-900 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full font-semibold text-slate-900 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
                 />
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">Resident / Customer Name</label>
+                <label className="font-bold text-slate-700 block mb-1">Resident Name</label>
                 <input
                   type="text"
                   placeholder="e.g. Agarwal Ji"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  className="w-full text-xs font-bold text-slate-900 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full font-semibold text-slate-900 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
                 />
               </div>
 
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">Phone Number (WhatsApp)</label>
-                <input
-                  type="tel"
-                  placeholder="Optional 10-digit number"
-                  value={newPhone}
-                  onChange={(e) => setNewPhone(e.target.value)}
-                  className="w-full text-xs font-bold text-slate-900 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Daily Qty ({trade.short})</label>
+                  <input
+                    type="number"
+                    step="0.25"
+                    min="0"
+                    value={newQty}
+                    onChange={(e) => setNewQty(e.target.value)}
+                    className="w-full font-semibold text-slate-900 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">WhatsApp Phone</label>
+                  <input
+                    type="tel"
+                    placeholder="Optional"
+                    value={newPhone}
+                    onChange={(e) => setNewPhone(e.target.value)}
+                    className="w-full font-semibold text-slate-900 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">
-                  Daily Quantity ({trade.unit})
-                </label>
-                <input
-                  type="number"
-                  step="0.25"
-                  min="0"
-                  value={newQty}
-                  onChange={(e) => setNewQty(e.target.value)}
-                  className="w-full text-xs font-bold text-slate-900 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">
-                  Household Sync Code <span className="text-slate-400 font-normal">(Optional 2-sided link)</span>
+                <label className="font-bold text-slate-700 block mb-1">
+                  Household Sync Code <span className="text-slate-400 font-normal">(Optional)</span>
                 </label>
                 <input
                   type="text"
                   placeholder="e.g. SHARMA-402"
                   value={newSyncCode}
                   onChange={(e) => setNewSyncCode(e.target.value.toUpperCase())}
-                  className="w-full text-xs font-mono font-bold uppercase text-slate-900 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full font-mono font-bold uppercase text-slate-900 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
                 />
               </div>
 
               <button
                 type="submit"
-                className="w-full mt-2 py-3 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-black text-xs rounded-xl shadow-md shadow-emerald-600/20 transition-all"
+                className="w-full mt-2 py-3 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-sm rounded-xl shadow-sm transition-all"
               >
-                Add Flat to Route
+                Add Flat
               </button>
             </form>
           </div>
         </div>
       )}
 
-      {/* Link Household Sync Code Modal */}
-      {linkingCustomer && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-slate-200 text-slate-900">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
-                <Link2 className="w-4 h-4 text-blue-600" />
-                <span>2-Sided Link — {linkingCustomer.flatNumber}</span>
-              </h3>
-              <button onClick={() => setLinkingCustomer(null)} className="text-slate-400 hover:text-slate-700">
+      {/* Edit Flat & Household Link Modal */}
+      {editingCustomer && (
+        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
+          <div className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-slate-200 text-slate-900">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-extrabold text-slate-900">Edit {editingCustomer.flatNumber}</h3>
+              <button
+                type="button"
+                onClick={() => setEditingCustomer(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-xs text-slate-500 mb-3">
-              Enter the resident&apos;s Household Sync Code (e.g. <span className="font-mono font-bold">SHARMA-402</span>). Future deliveries will appear in their confirmation inbox. Leave empty to unlink.
-            </p>
-            <form onSubmit={handleSaveHouseholdLink} className="space-y-3">
-              <input
-                type="text"
-                placeholder="e.g. SHARMA-402"
-                value={linkCodeInput}
-                onChange={(e) => setLinkCodeInput(e.target.value.toUpperCase())}
-                className="w-full text-xs font-mono font-bold uppercase text-slate-900 px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-              <div className="flex gap-2">
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-black text-xs rounded-xl"
-                >
-                  Save Link
-                </button>
-                {linkingCustomer.linkedHouseholdCode && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await fetch('/api/vendor/customers', {
-                        method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ customerId: linkingCustomer.id, linkedHouseholdCode: '' }),
-                      });
-                      setLinkingCustomer(null);
-                      await onRefreshCustomers();
-                    }}
-                    className="px-3 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs rounded-xl border border-rose-200"
-                  >
-                    Unlink
-                  </button>
-                )}
+
+            <form onSubmit={handleSaveEditCustomer} className="space-y-3.5 text-xs">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Flat Number</label>
+                  <input
+                    type="text"
+                    required
+                    value={editFlat}
+                    onChange={(e) => setEditFlat(e.target.value)}
+                    className="w-full font-semibold text-slate-900 px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Daily Qty ({trade.short})</label>
+                  <input
+                    type="number"
+                    step="0.25"
+                    min="0"
+                    value={editQty}
+                    onChange={(e) => setEditQty(e.target.value)}
+                    className="w-full font-semibold text-slate-900 px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white"
+                  />
+                </div>
               </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Resident Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full font-semibold text-slate-900 px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">WhatsApp Phone</label>
+                <input
+                  type="tel"
+                  placeholder="10-digit mobile"
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value)}
+                  className="w-full font-semibold text-slate-900 px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">
+                  Household Sync Code <span className="text-slate-400 font-normal">(For 2-sided confirmation)</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. SHARMA-402 (leave empty to unlink)"
+                  value={editSyncCode}
+                  onChange={(e) => setEditSyncCode(e.target.value.toUpperCase())}
+                  className="w-full font-mono font-bold uppercase text-slate-900 px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={editSaving}
+                className="w-full mt-2 py-3 bg-emerald-600 hover:bg-emerald-700 active:scale-95 disabled:opacity-50 text-white font-bold text-sm rounded-xl shadow-sm transition-all"
+              >
+                {editSaving ? 'Saving...' : 'Save Changes'}
+              </button>
             </form>
           </div>
         </div>
       )}
-
     </div>
   );
 }

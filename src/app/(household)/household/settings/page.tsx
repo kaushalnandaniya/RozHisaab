@@ -170,16 +170,22 @@ export default function HouseholdSettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 text-white rounded-3xl p-6 shadow-md shadow-blue-500/15">
-        <div className="flex items-center gap-3">
-          <span className="text-3xl p-2 bg-white/10 rounded-2xl backdrop-blur-xs">🏠</span>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight">Ghar Ki Settings & Vendors</h1>
-            <p className="text-xs sm:text-sm text-blue-100 font-medium mt-0.5">
-              Manage persisted family members, household sync code, and doorstep vendor rates.
-            </p>
-          </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
+            Household Settings &amp; Vendors
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            Manage family members, sync codes, doorstep vendor rates, and water jar balances
+          </p>
         </div>
+        <button
+          onClick={copyCode}
+          className="bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-xs transition-all flex items-center gap-1.5 self-start sm:self-auto"
+        >
+          {copiedCode ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
+          <span>{copiedCode ? 'Copied Invite!' : `Share Code (${household.syncCode})`}</span>
+        </button>
       </div>
 
       {/* SECTION 1: Household Profile & Persisted Family Members */}
