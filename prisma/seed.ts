@@ -1,6 +1,14 @@
+import path from 'path';
 import { PrismaClient } from '@prisma/client';
 
-const prisma = new PrismaClient();
+const resolvedDatabaseUrl =
+  process.env.DATABASE_URL || `file:${path.resolve(process.cwd(), 'prisma', 'dev.db')}`;
+
+const prisma = new PrismaClient({
+  datasources: {
+    db: { url: resolvedDatabaseUrl },
+  },
+});
 
 // Self-contained flat normalizer so `prisma/seed.ts` runs inside slim Docker runner images without `src/`
 function normalizeFlatKey(value: string): string {
@@ -101,6 +109,121 @@ export async function seedDefaults() {
           ...v,
         },
       });
+    }
+  }
+
+  // Seed realistic prior-day household entries once (leaving Today clean for live voice logging
+  // while immediately enabling Ledger, Settle UPI QR, and 1-tap "Repeat Previous Day")
+  const existingHHEntries = await prisma.doorstepEntry.count({
+    where: { householdId: household.id },
+  });
+
+  if (existingHHEntries === 0) {
+    const hhVendors = await prisma.householdVendor.findMany({
+      where: { householdId: household.id },
+    });
+    const byCat = new Map(hhVendors.map((v) => [v.category, v]));
+    const hhMembers = await prisma.familyMember.findMany({
+      where: { householdId: household.id },
+    });
+    const kaushal = hhMembers.find((m) => m.name === 'Kaushal') || hhMembers[0];
+    const mummy = hhMembers.find((m) => m.name === 'Mummy') || kaushal;
+
+    const istDateForOffset = (daysOffset: number) =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date(Date.now() + daysOffset * 86_400_000));
+
+    const yesterdayISO = istDateForOffset(-1);
+    const twoDaysAgoISO = istDateForOffset(-2);
+
+    const milkV = byCat.get('milk');
+    const waterV = byCat.get('water');
+    const laundryV = byCat.get('laundry');
+    const maidV = byCat.get('maid');
+
+    const seedRows = [];
+    if (milkV) {
+      seedRows.push(
+        {
+          householdId: household.id,
+          vendorId: milkV.id,
+          memberId: kaushal?.id ?? null,
+          loggedBy: kaushal?.name ?? 'Kaushal',
+          entryDate: yesterdayISO,
+          quantity: 1.5,
+          unit: milkV.unit,
+          action: 'received',
+          metadata: JSON.stringify({ notes: 'Morning regular supply' }),
+          amountCalculated: 1.5 * milkV.unitRate,
+          rawTranscript: 'Aaj doodh dedh litre liya',
+        },
+        {
+          householdId: household.id,
+          vendorId: milkV.id,
+          memberId: kaushal?.id ?? null,
+          loggedBy: kaushal?.name ?? 'Kaushal',
+          entryDate: twoDaysAgoISO,
+          quantity: 1.5,
+          unit: milkV.unit,
+          action: 'received',
+          metadata: JSON.stringify({ notes: 'Morning regular supply' }),
+          amountCalculated: 1.5 * milkV.unitRate,
+          rawTranscript: 'Doodh dedh litre',
+        }
+      );
+    }
+    if (waterV) {
+      seedRows.push({
+        householdId: household.id,
+        vendorId: waterV.id,
+        memberId: mummy?.id ?? null,
+        loggedBy: mummy?.name ?? 'Mummy',
+        entryDate: yesterdayISO,
+        quantity: 1,
+        unit: waterV.unit,
+        action: 'received',
+        metadata: JSON.stringify({ emptyReturned: 1, notes: '1 empty jar returned' }),
+        amountCalculated: 1 * waterV.unitRate,
+        rawTranscript: '1 water can aaya aur 1 khali jar wapas diya',
+      });
+    }
+    if (laundryV) {
+      seedRows.push({
+        householdId: household.id,
+        vendorId: laundryV.id,
+        memberId: kaushal?.id ?? null,
+        loggedBy: kaushal?.name ?? 'Kaushal',
+        entryDate: yesterdayISO,
+        quantity: 4,
+        unit: laundryV.unit,
+        action: 'given',
+        metadata: JSON.stringify({ notes: '2 shirts, 2 pants' }),
+        amountCalculated: 4 * laundryV.unitRate,
+        rawTranscript: 'Presswale ko 2 shirt aur 2 pant diye',
+      });
+    }
+    if (maidV) {
+      seedRows.push({
+        householdId: household.id,
+        vendorId: maidV.id,
+        memberId: mummy?.id ?? null,
+        loggedBy: mummy?.name ?? 'Mummy',
+        entryDate: twoDaysAgoISO,
+        quantity: 0,
+        unit: maidV.unit,
+        action: 'absent',
+        metadata: JSON.stringify({ notes: 'Chhutti' }),
+        amountCalculated: 0,
+        rawTranscript: 'Sunita didi chhutti pe hain',
+      });
+    }
+
+    if (seedRows.length > 0) {
+      await prisma.doorstepEntry.createMany({ data: seedRows });
     }
   }
 

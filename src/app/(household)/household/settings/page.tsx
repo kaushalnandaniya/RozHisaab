@@ -42,6 +42,7 @@ export default function HouseholdSettingsPage() {
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [joinStatus, setJoinStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [aiStatus, setAiStatus] = useState<{ geminiConfigured: boolean; groqConfigured: boolean } | null>(null);
 
   // Add custom vendor modal
   const [showAddVendor, setShowAddVendor] = useState(false);
@@ -69,6 +70,15 @@ export default function HouseholdSettingsPage() {
   useEffect(() => {
     fetchVendors();
   }, [household.id, fetchVendors]);
+
+  useEffect(() => {
+    fetch('/api/system/status', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.optionalKeys) setAiStatus(d.optionalKeys);
+      })
+      .catch(() => {});
+  }, []);
 
   const copyCode = () => {
     navigator.clipboard.writeText(
@@ -446,6 +456,35 @@ export default function HouseholdSettingsPage() {
           ))}
         </div>
       </div>
+
+      {/* SECTION 3: Voice & AI Engine Status (Optional Keys Notice) */}
+      {aiStatus && (
+        <div className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-2xs space-y-2.5 text-xs">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-extrabold text-slate-900">Voice &amp; AI Engine Status</h2>
+            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+              Offline Engine Active
+            </span>
+          </div>
+          <p className="text-slate-500">
+            RozHisaab runs 100% locally with built-in browser Web Speech API and a deterministic Indic NLP parser — no paid API keys are required.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between">
+              <span className="font-semibold text-slate-700">Gemini Cloud Parser</span>
+              <span className={`font-bold ${aiStatus.geminiConfigured ? 'text-emerald-700' : 'text-amber-700'}`}>
+                {aiStatus.geminiConfigured ? 'Configured' : 'Key not set (Offline fallback)'}
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between">
+              <span className="font-semibold text-slate-700">Groq Whisper (Safari/Firefox STT)</span>
+              <span className={`font-bold ${aiStatus.groqConfigured ? 'text-emerald-700' : 'text-amber-700'}`}>
+                {aiStatus.groqConfigured ? 'Configured' : 'Key not set (Use Chrome/Edge or Type)'}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add Vendor Modal */}
       {showAddVendor && (

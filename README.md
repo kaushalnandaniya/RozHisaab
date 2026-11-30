@@ -88,35 +88,34 @@ flowchart LR
 
 ## 🚀 Quick Start
 
-### Option 1: Docker Compose (Recommended)
+### Option 1: Docker Compose — One-Command Launch (No `.env` or API Keys Needed)
 
 ```bash
 git clone https://github.com/kaushalnandaniya/RozHisaab.git
 cd RozHisaab
-docker-compose up --build
+docker compose up --build
 ```
 
-Open **[http://localhost:3000](http://localhost:3000)** in Chrome or Edge.
+Open **[http://localhost:3000](http://localhost:3000)** in Chrome or Edge. The container automatically initializes SQLite in `/app/data/dev.db`, seeds realistic demo Household & Vendor data, and serves the app on port `3000` with zero secret keys or `.env` file required.
 
-### Option 2: Local Development
+### Option 2: Local Development (Works Without `.env`)
 
 ```bash
 git clone https://github.com/kaushalnandaniya/RozHisaab.git
 cd RozHisaab
 
-# 1. Configure environment
-cp .env.example .env
-
-# 2. Install dependencies
+# 1. Install dependencies (no .env file required — SQLite defaults automatically)
 npm install
 
-# 3. Initialize & seed SQLite database
+# 2. Initialize & seed SQLite database
 npm run db:push
 npm run db:seed
 
-# 4. Start development server
+# 3. Start development server
 npm run dev
 ```
+
+*(Optional: copy `.env.example` to `.env` only if you want to configure optional `GEMINI_API_KEY`, `GROQ_API_KEY`, or custom `DATABASE_URL` / `AUTH_SECRET`.)*
 
 Open **[http://localhost:3000](http://localhost:3000)** (opens the Demo Workspace directly, or visit `/login` to create an isolated private account).
 
