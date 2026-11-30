@@ -18,6 +18,7 @@ import {
 import { playSuccessChime } from '@/lib/chime';
 import { formatMonthLabel, monthOf, shiftMonth } from '@/lib/dates';
 import { formatQty } from '@/lib/persona';
+import UpiQrCard from '@/components/UpiQrCard';
 
 interface CustomerDelivery {
   id: string;
@@ -333,6 +334,24 @@ export default function VendorInvoicesPage() {
                   </button>
                 </div>
               </div>
+
+              {/* Scannable UPI QR & Printable Customer Receipt */}
+              {business.upiPhone && (
+                <UpiQrCard
+                  upiLink={`upi://pay?pa=${business.upiPhone.replace(/[^0-9]/g, '')}@upi&pn=${encodeURIComponent(business.businessName)}&am=${currentCustomer.pendingBalance.toFixed(0)}&cu=INR`}
+                  payeeName={business.businessName}
+                  amount={currentCustomer.pendingBalance}
+                  title={`${currentCustomer.flatNumber} — ${currentCustomer.customerName}`}
+                  subtitle={`${activeRoute.name} • ${monthLabel}`}
+                  summaryLines={[
+                    `Trade: ${trade.item} (₹${business.unitRate}/${trade.label})`,
+                    `Total Billed: ₹${currentCustomer.totalBilled.toFixed(0)}`,
+                    `Total Paid: ₹${currentCustomer.totalPaid.toFixed(0)}`,
+                    `Pending Balance: ₹${currentCustomer.pendingBalance.toFixed(0)}`,
+                  ]}
+                  accent="emerald"
+                />
+              )}
 
               {/* Partial / Full Payment Recorder + Immutable Payment Audit History */}
               <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-4">

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { playSuccessChime } from '@/lib/chime';
 import { formatMonthLabel, isValidMonth, monthOf, shiftMonth } from '@/lib/dates';
+import UpiQrCard from '@/components/UpiQrCard';
 
 interface Vendor {
   id: string;
@@ -256,6 +257,25 @@ export default function HouseholdSettlePage() {
                   </button>
                 </div>
               </div>
+
+              {/* Scannable UPI QR & Printable Receipt Card */}
+              {summary.upiPaymentLink && (
+                <UpiQrCard
+                  upiLink={summary.upiPaymentLink}
+                  payeeName={summary.displayName}
+                  amount={summary.totalAmountPayable}
+                  title={`${summary.displayName} — Settlement`}
+                  subtitle={`${household.name} • ${monthLabel}`}
+                  summaryLines={[
+                    `Total Quantity: ${summary.totalQuantity} ${summary.unit}`,
+                    `Rate: ₹${summary.unitRate}/${summary.unit}`,
+                    `Gross Billed: ₹${Number(summary.grossAmount || summary.totalAmountPayable).toFixed(0)}`,
+                    ...(summary.totalAdvancePaid > 0 ? [`Advances Paid: ₹${summary.totalAdvancePaid.toFixed(0)}`] : []),
+                    ...(summary.totalSettledPaid > 0 ? [`Settlements Paid: ₹${summary.totalSettledPaid.toFixed(0)}`] : []),
+                  ]}
+                  accent="blue"
+                />
+              )}
 
               {/* Record Settlement Payment Card (Event-Sourced HouseholdPayment) */}
               <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-4">

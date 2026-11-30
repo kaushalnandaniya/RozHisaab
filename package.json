@@ -6,7 +6,12 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "db:push": "prisma db push",
+    "db:seed": "tsx prisma/seed.ts",
+    "test:audit": "tsx scripts/test-all-features.ts",
+    "test:benchmark": "tsx scripts/benchmark-suite.ts",
+    "test:isolation": "tsx scripts/test-isolation.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
@@ -15,7 +20,7 @@
     "groq-sdk": "^1.6.0",
     "lucide-react": "^1.82.0",
     "next": "16.4.6",
-    "prisma": "^6.19.3",
+    "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },
@@ -23,11 +28,14 @@
     "@tailwindcss/turbopack": "4.3.3",
     "@types/canvas-confetti": "^1.9.0",
     "@types/node": "^20",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "prisma": "^6.19.3",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }
