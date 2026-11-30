@@ -11,7 +11,10 @@ import {
   Plus,
   CheckCircle2,
   X,
-  Calendar
+  Calendar,
+  Link2,
+  CheckCheck,
+  AlertTriangle
 } from 'lucide-react';
 import { playSuccessChime } from '@/lib/chime';
 import confetti from 'canvas-confetti';
@@ -27,6 +30,8 @@ interface CustomerDelivery {
   action: string;
   amount: number;
   notes?: string;
+  confirmationStatus?: string;
+  disputeNote?: string | null;
 }
 
 interface Customer {
@@ -35,6 +40,7 @@ interface Customer {
   customerName: string;
   phone?: string;
   dailyQuantity: number;
+  linkedHouseholdCode?: string | null;
   pendingBalance: number;
   deliveries?: CustomerDelivery[];
 }
@@ -49,11 +55,13 @@ interface VendorDashboardProps {
   selectedDate: string;
   onSelectDate: (date: string) => void;
   isProcessing: boolean;
+  bulkBusy?: boolean;
   vendorBatchNotice: any[] | null;
   addedCustomerNotice?: any | null;
   queryAnswer?: { title: string; summary: string } | null;
   addFlatSignal?: number;
   onTranscript: (text: string) => void;
+  onBulkDeliver?: () => Promise<void> | void;
   onRefreshCustomers: () => Promise<void> | void;
   onOpenOnboarding: () => void;
 }
@@ -68,22 +76,27 @@ export default function VendorDashboard({
   selectedDate,
   onSelectDate,
   isProcessing,
+  bulkBusy = false,
   vendorBatchNotice,
   addedCustomerNotice,
   queryAnswer,
   addFlatSignal = 0,
   onTranscript,
+  onBulkDeliver,
   onRefreshCustomers,
   onOpenOnboarding,
 }: VendorDashboardProps) {
   const [showAddCustomerModal, setShowAddCustomerModal] = useState(false);
   const [selectedCalendarCustomerId, setSelectedCalendarCustomerId] = useState<string | null>(null);
   const [quickBusyId, setQuickBusyId] = useState<string | null>(null);
+  const [linkingCustomer, setLinkingCustomer] = useState<Customer | null>(null);
+  const [linkCodeInput, setLinkCodeInput] = useState('');
 
   const [newFlat, setNewFlat] = useState('');
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newQty, setNewQty] = useState('1.5');
+  const [newSyncCode, setNewSyncCode] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -129,15 +142,34 @@ export default function VendorDashboard({
     const isExtra =
       !isAbsent &&
       (rows.some((r) => r.action === 'extra') || (c.dailyQuantity > 0 && totalQty > c.dailyQuantity));
-    return { totalQty, isAbsent, isExtra, count: rows.length };
+    const disputedRow = rows.find((r) => r.confirmationStatus === 'disputed');
+    const confirmationStatus = disputedRow
+      ? 'disputed'
+      : rows.some((r) => r.confirmationStatus === 'pending')
+      ? 'pending'
+      : rows.some((r) => r.confirmationStatus === 'confirmed')
+      ? 'confirmed'
+      : 'unlinked';
+    return {
+      totalQty,
+      isAbsent,
+      isExtra,
+      count: rows.length,
+      confirmationStatus,
+      disputeNote: disputedRow?.disputeNote || null,
+    };
   };
 
   // Real KPI stats computed strictly from DB deliveries on `selectedDate`
   let deliveredFlatsCount = 0;
   let absentFlatsCount = 0;
+  let eligibleBulkCount = 0;
   for (const c of customers) {
     const agg = getDayAggregate(c);
-    if (!agg) continue;
+    if (!agg) {
+      if (c.dailyQuantity > 0) eligibleBulkCount += 1;
+      continue;
+    }
     if (agg.isAbsent) absentFlatsCount += 1;
     else if (agg.totalQty > 0) deliveredFlatsCount += 1;
   }
@@ -213,6 +245,7 @@ export default function VendorDashboard({
           customerName: newName.trim() || 'Resident',
           phone: newPhone.trim() || undefined,
           dailyQuantity: parseFloat(newQty) || 0,
+          linkedHouseholdCode: newSyncCode.trim().toUpperCase() || undefined,
           pendingBalance: 0
         })
       });
@@ -228,12 +261,30 @@ export default function VendorDashboard({
       setNewFlat('');
       setNewName('');
       setNewPhone('');
+      setNewSyncCode('');
       setAddError(null);
       await onRefreshCustomers();
     } catch (err) {
       console.error(err);
       setAddError('Network error while adding flat.');
     }
+  };
+
+  const handleSaveHouseholdLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linkingCustomer) return;
+    await fetch('/api/vendor/customers', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        customerId: linkingCustomer.id,
+        linkedHouseholdCode: linkCodeInput.trim().toUpperCase() || '',
+      }),
+    });
+    playSuccessChime();
+    setLinkingCustomer(null);
+    setLinkCodeInput('');
+    await onRefreshCustomers();
   };
 
   const getWhatsAppInvoiceLink = (c: Customer) => {
@@ -277,7 +328,24 @@ export default function VendorDashboard({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {onBulkDeliver && (
+              <button
+                onClick={() => onBulkDeliver()}
+                disabled={bulkBusy || eligibleBulkCount === 0}
+                className="bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-500 active:scale-95 text-white text-xs font-black px-3.5 py-2 rounded-xl shadow-md transition-all flex items-center gap-1.5 border border-blue-500/40 disabled:border-slate-700"
+                title={`Log regular daily quantity for all ${eligibleBulkCount} unlogged flats on ${formatDayLabel(selectedDate)}`}
+              >
+                <CheckCheck className="w-4 h-4" />
+                <span>
+                  {bulkBusy
+                    ? 'Delivering...'
+                    : eligibleBulkCount > 0
+                    ? `Mark Route Delivered (${eligibleBulkCount})`
+                    : 'Route All Logged'}
+                </span>
+              </button>
+            )}
             <button
               onClick={onOpenOnboarding}
               className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold px-3 py-2 rounded-xl border border-slate-700 transition-all flex items-center gap-1.5"
@@ -535,7 +603,47 @@ export default function VendorDashboard({
                               : `${trade.icon} ${formatQty(agg.totalQty)} ${trade.short}${agg.isExtra ? ' (Extra)' : ''}`}
                           </span>
                         )}
+
+                        {c.linkedHouseholdCode && (
+                          <button
+                            onClick={() => {
+                              setLinkingCustomer(c);
+                              setLinkCodeInput(c.linkedHouseholdCode || '');
+                            }}
+                            className="text-[9px] font-mono font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 flex items-center gap-1"
+                            title="2-Sided Linked Household Code (click to edit)"
+                          >
+                            <Link2 className="w-2.5 h-2.5" />
+                            <span>{c.linkedHouseholdCode}</span>
+                          </button>
+                        )}
+
+                        {agg?.confirmationStatus === 'pending' && (
+                          <span className="text-[9px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
+                            ⏳ Awaiting Confirm
+                          </span>
+                        )}
+                        {agg?.confirmationStatus === 'confirmed' && (
+                          <span className="text-[9px] font-bold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            ✅ Confirmed
+                          </span>
+                        )}
+                        {agg?.confirmationStatus === 'disputed' && (
+                          <span
+                            className="text-[9px] font-bold px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-200 flex items-center gap-1"
+                            title={agg.disputeNote || 'Disputed by household'}
+                          >
+                            <AlertTriangle className="w-2.5 h-2.5" />
+                            <span>Disputed</span>
+                          </span>
+                        )}
                       </div>
+
+                      {agg?.confirmationStatus === 'disputed' && agg.disputeNote && (
+                        <p className="text-[10px] font-semibold text-rose-700 mt-1">
+                          ⚠️ Household note: {agg.disputeNote}
+                        </p>
+                      )}
 
                       <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-500 font-medium flex-wrap">
                         <span>
@@ -573,6 +681,21 @@ export default function VendorDashboard({
                       >
                         Chhutti
                       </button>
+
+                      {/* Link Household Code Button */}
+                      {!c.linkedHouseholdCode && (
+                        <button
+                          onClick={() => {
+                            setLinkingCustomer(c);
+                            setLinkCodeInput('');
+                          }}
+                          className="text-[10px] font-bold px-2 py-1 bg-white hover:bg-blue-50 text-slate-500 hover:text-blue-700 border border-slate-200 rounded-lg flex items-center gap-1 active:scale-95 transition-all"
+                          title="Link to Household Sync Code for 2-sided confirmation"
+                        >
+                          <Link2 className="w-3 h-3" />
+                          <span>Link</span>
+                        </button>
+                      )}
 
                       {/* Monthly Calendar Card Button */}
                       <button
@@ -687,12 +810,79 @@ export default function VendorDashboard({
                 />
               </div>
 
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">
+                  Household Sync Code <span className="text-slate-400 font-normal">(Optional 2-sided link)</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. SHARMA-402"
+                  value={newSyncCode}
+                  onChange={(e) => setNewSyncCode(e.target.value.toUpperCase())}
+                  className="w-full text-xs font-mono font-bold uppercase text-slate-900 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
               <button
                 type="submit"
                 className="w-full mt-2 py-3 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-black text-xs rounded-xl shadow-md shadow-emerald-600/20 transition-all"
               >
                 Add Flat to Route
               </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Link Household Sync Code Modal */}
+      {linkingCustomer && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
+          <div className="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-slate-200 text-slate-900">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+                <Link2 className="w-4 h-4 text-blue-600" />
+                <span>2-Sided Link — {linkingCustomer.flatNumber}</span>
+              </h3>
+              <button onClick={() => setLinkingCustomer(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-500 mb-3">
+              Enter the resident&apos;s Household Sync Code (e.g. <span className="font-mono font-bold">SHARMA-402</span>). Future deliveries will appear in their confirmation inbox. Leave empty to unlink.
+            </p>
+            <form onSubmit={handleSaveHouseholdLink} className="space-y-3">
+              <input
+                type="text"
+                placeholder="e.g. SHARMA-402"
+                value={linkCodeInput}
+                onChange={(e) => setLinkCodeInput(e.target.value.toUpperCase())}
+                className="w-full text-xs font-mono font-bold uppercase text-slate-900 px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-black text-xs rounded-xl"
+                >
+                  Save Link
+                </button>
+                {linkingCustomer.linkedHouseholdCode && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch('/api/vendor/customers', {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ customerId: linkingCustomer.id, linkedHouseholdCode: '' }),
+                      });
+                      setLinkingCustomer(null);
+                      await onRefreshCustomers();
+                    }}
+                    className="px-3 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs rounded-xl border border-rose-200"
+                  >
+                    Unlink
+                  </button>
+                )}
+              </div>
             </form>
           </div>
         </div>

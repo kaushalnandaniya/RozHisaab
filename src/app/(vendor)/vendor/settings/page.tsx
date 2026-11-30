@@ -24,6 +24,7 @@ interface Customer {
   customerName: string;
   phone?: string;
   dailyQuantity: number;
+  linkedHouseholdCode?: string | null;
   pendingBalance: number;
 }
 
@@ -47,6 +48,7 @@ export default function VendorSettingsPage() {
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newQty, setNewQty] = useState('1.5');
+  const [newSyncCode, setNewSyncCode] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -132,6 +134,7 @@ export default function VendorSettingsPage() {
         customerName: newName.trim() || 'Resident',
         phone: newPhone.trim() || undefined,
         dailyQuantity: parseFloat(newQty) || 0,
+        linkedHouseholdCode: newSyncCode.trim().toUpperCase() || undefined,
       }),
     });
 
@@ -146,6 +149,7 @@ export default function VendorSettingsPage() {
     setNewFlat('');
     setNewName('');
     setNewPhone('');
+    setNewSyncCode('');
     await fetchCustomers();
   };
 
@@ -357,7 +361,14 @@ export default function VendorSettingsPage() {
                   {c.flatNumber}
                 </span>
                 <div>
-                  <span className="font-bold text-slate-900 block">{c.customerName}</span>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-bold text-slate-900">{c.customerName}</span>
+                    {c.linkedHouseholdCode && (
+                      <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
+                        🔗 {c.linkedHouseholdCode}
+                      </span>
+                    )}
+                  </div>
                   <span className="text-[11px] text-slate-400 font-medium">
                     Daily: <strong>{c.dailyQuantity > 0 ? `${formatQty(c.dailyQuantity)} ${trade.short}` : 'On demand'}</strong>
                     {c.phone ? ` • Phone: ${c.phone}` : ''}
@@ -450,6 +461,18 @@ export default function VendorSettingsPage() {
                   value={newQty}
                   onChange={(e) => setNewQty(e.target.value)}
                   className="w-full font-bold text-slate-900 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">
+                  Household Sync Code <span className="text-slate-400 font-normal">(Optional 2-sided link)</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. SHARMA-402"
+                  value={newSyncCode}
+                  onChange={(e) => setNewSyncCode(e.target.value.toUpperCase())}
+                  className="w-full font-mono font-bold uppercase text-slate-900 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"
                 />
               </div>
               <button type="submit" className="w-full mt-2 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-xl">

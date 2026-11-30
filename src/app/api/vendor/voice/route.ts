@@ -307,6 +307,7 @@ export async function POST(req: NextRequest) {
               : op.action === 'absent'
               ? 'Chhutti'
               : 'Regular delivery',
+            confirmationStatus: op.customer.linkedHouseholdCode ? 'pending' : 'unlinked',
           },
         })
       )

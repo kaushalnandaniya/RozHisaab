@@ -18,7 +18,10 @@ import {
   Sparkle,
   UtensilsCrossed,
   ShieldCheck,
-  ChevronRight
+  ChevronRight,
+  Link2,
+  AlertTriangle,
+  CheckCircle2
 } from 'lucide-react';
 import { playSuccessChime } from '@/lib/chime';
 import { formatDayLabel, todayISO } from '@/lib/dates';
@@ -53,11 +56,31 @@ interface Vendor {
   jarDepositBalance?: number;
 }
 
+export interface VendorConfirmationItem {
+  id: string;
+  deliveryDate: string;
+  quantity: number;
+  unit: string;
+  action: string;
+  rateApplied: number;
+  amount: number;
+  notes?: string | null;
+  confirmationStatus: 'pending' | 'confirmed' | 'disputed' | string;
+  disputeNote?: string | null;
+  flatNumber: string;
+  customerName: string;
+  routeName: string;
+  vendorBusinessName: string;
+  vendorCategory: string;
+}
+
 interface HouseholdDashboardProps {
   activeMember: string;
   householdCode: string;
   entries: Entry[];
   vendors: Vendor[];
+  confirmations?: VendorConfirmationItem[];
+  confirmBusyId?: string | null;
   totalToday: number;
   selectedDate: string;
   dateLabel: string;
@@ -67,6 +90,7 @@ interface HouseholdDashboardProps {
   onTranscript: (text: string) => void;
   onDateFilter: (type: 'today' | 'yesterday') => void;
   onDeleteEntry: (id: string) => void;
+  onConfirmDecision?: (deliveryId: string, decision: 'confirm' | 'dispute', disputeNote?: string) => Promise<void>;
   onOpenManualModal: () => void;
   onOpenOnboarding: () => void;
 }
@@ -76,6 +100,8 @@ export default function HouseholdDashboard({
   householdCode,
   entries,
   vendors,
+  confirmations = [],
+  confirmBusyId = null,
   totalToday,
   selectedDate,
   dateLabel,
@@ -85,10 +111,18 @@ export default function HouseholdDashboard({
   onTranscript,
   onDateFilter,
   onDeleteEntry,
+  onConfirmDecision,
   onOpenManualModal,
   onOpenOnboarding,
 }: HouseholdDashboardProps) {
   const [copiedCode, setCopiedCode] = useState(false);
+  const [disputeTargetId, setDisputeTargetId] = useState<string | null>(null);
+  const [disputeReason, setDisputeReason] = useState('');
+
+  const pendingConfirmations = confirmations.filter((c) => c.confirmationStatus === 'pending');
+  const recentResolvedConfirmations = confirmations
+    .filter((c) => c.confirmationStatus === 'confirmed' || c.confirmationStatus === 'disputed')
+    .slice(0, 3);
 
   const copyCode = () => {
     navigator.clipboard.writeText(
@@ -276,6 +310,133 @@ export default function HouseholdDashboard({
               </Link>
             </div>
           </div>
+
+          {/* 2-Sided Linked Vendor Delivery Confirmations Inbox */}
+          {(pendingConfirmations.length > 0 || recentResolvedConfirmations.length > 0) && (
+            <div className="bg-white border border-amber-200/90 rounded-3xl p-5 shadow-xs space-y-3">
+              <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+                <div className="flex items-center gap-2">
+                  <Link2 className="w-4 h-4 text-amber-600" />
+                  <h3 className="text-sm font-black text-slate-900 tracking-tight">
+                    Linked Vendor Deliveries
+                  </h3>
+                  {pendingConfirmations.length > 0 && (
+                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                      {pendingConfirmations.length} Pending
+                    </span>
+                  )}
+                </div>
+                <span className="text-[10px] font-mono font-bold text-slate-400">
+                  Sync: {householdCode}
+                </span>
+              </div>
+
+              {pendingConfirmations.length > 0 && (
+                <div className="space-y-2.5">
+                  {pendingConfirmations.map((c) => {
+                    const busy = confirmBusyId === c.id;
+                    const isDisputing = disputeTargetId === c.id;
+                    return (
+                      <div
+                        key={c.id}
+                        className="p-3.5 rounded-2xl bg-amber-50/60 border border-amber-200/80 space-y-2.5"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-black text-slate-900">{c.vendorBusinessName}</span>
+                              <span className="text-[10px] font-mono font-bold bg-white border border-amber-200 text-amber-900 px-1.5 py-0.5 rounded-md">
+                                {c.flatNumber}
+                              </span>
+                              <span className="text-[10px] font-semibold text-slate-500">
+                                {formatDayLabel(c.deliveryDate)}
+                              </span>
+                            </div>
+                            <p className="text-xs font-bold text-slate-700 mt-0.5">
+                              {c.action === 'absent'
+                                ? '🏖️ Marked Chhutti (No delivery)'
+                                : `${formatQty(c.quantity)} ${c.unit} • ₹${c.amount.toFixed(0)} (@ ₹${c.rateApplied}/${c.unit})`}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 self-start sm:self-auto">
+                            <button
+                              disabled={busy}
+                              onClick={() => onConfirmDecision?.(c.id, 'confirm')}
+                              className="text-[11px] font-black px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white flex items-center gap-1 transition-all disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Confirm & Log</span>
+                            </button>
+                            <button
+                              disabled={busy}
+                              onClick={() => {
+                                setDisputeTargetId(isDisputing ? null : c.id);
+                                setDisputeReason('');
+                              }}
+                              className="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1 transition-all disabled:opacity-50"
+                            >
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                              <span>Dispute</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {isDisputing && (
+                          <form
+                            onSubmit={async (e) => {
+                              e.preventDefault();
+                              await onConfirmDecision?.(
+                                c.id,
+                                'dispute',
+                                disputeReason.trim() || 'Quantity mismatch reported by household'
+                              );
+                              setDisputeTargetId(null);
+                              setDisputeReason('');
+                            }}
+                            className="flex gap-2 pt-1 text-xs"
+                          >
+                            <input
+                              type="text"
+                              placeholder="Reason (e.g. Only 1L received, not 1.5L)"
+                              value={disputeReason}
+                              onChange={(e) => setDisputeReason(e.target.value)}
+                              className="flex-1 bg-white border border-rose-200 rounded-xl px-3 py-1.5 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-400"
+                            />
+                            <button
+                              type="submit"
+                              disabled={busy}
+                              className="bg-rose-600 hover:bg-rose-700 text-white font-bold px-3 py-1.5 rounded-xl"
+                            >
+                              Send Flag
+                            </button>
+                          </form>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {recentResolvedConfirmations.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {recentResolvedConfirmations.map((c) => (
+                    <span
+                      key={c.id}
+                      className={`text-[10px] font-bold px-2.5 py-1 rounded-xl border ${
+                        c.confirmationStatus === 'confirmed'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : 'bg-rose-50 border-rose-200 text-rose-800'
+                      }`}
+                    >
+                      {c.confirmationStatus === 'confirmed' ? '✅' : '⚠️'} {c.vendorBusinessName} ({formatDayLabel(c.deliveryDate)}):{' '}
+                      {c.action === 'absent' ? 'Chhutti' : `${formatQty(c.quantity)} ${c.unit}`}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Date Switcher & Manual Add Action */}
           <div className="bg-white border border-slate-200/80 rounded-3xl p-4 shadow-xs flex items-center justify-between">

@@ -13,6 +13,7 @@ function formatEnrichedCustomer(c: {
   customerName: string;
   phone: string | null;
   dailyQuantity: number;
+  linkedHouseholdCode: string | null;
   createdAt: Date;
   deliveries: Array<{
     id: string;
@@ -25,6 +26,9 @@ function formatEnrichedCustomer(c: {
     rateApplied: number;
     amount: number;
     notes: string | null;
+    confirmationStatus: string;
+    disputeNote: string | null;
+    confirmedAt: Date | null;
     createdAt: Date;
   }>;
   payments: Array<{
@@ -70,7 +74,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { flatNumber, customerName, phone, dailyQuantity, routeId } = body;
+    const { flatNumber, customerName, phone, dailyQuantity, linkedHouseholdCode, routeId } = body;
     const { activeRoute } = await getActiveVendorContext(routeId);
 
     const rawFlat = typeof flatNumber === 'string' && flatNumber.trim() ? flatNumber.trim() : 'Flat 101';
@@ -87,6 +91,10 @@ export async function POST(req: NextRequest) {
     }
 
     const parsedDaily = dailyQuantity !== undefined && dailyQuantity !== '' ? parseFloat(dailyQuantity) : 1.0;
+    const normalizedSyncCode =
+      typeof linkedHouseholdCode === 'string' && linkedHouseholdCode.trim()
+        ? linkedHouseholdCode.trim().toUpperCase()
+        : null;
 
     const customer = await prisma.routeCustomer.create({
       data: {
@@ -96,6 +104,7 @@ export async function POST(req: NextRequest) {
         customerName: typeof customerName === 'string' && customerName.trim() ? customerName.trim() : 'Resident',
         phone: typeof phone === 'string' && phone.trim() ? phone.trim() : null,
         dailyQuantity: Number.isFinite(parsedDaily) && parsedDaily >= 0 ? parsedDaily : 1.0,
+        linkedHouseholdCode: normalizedSyncCode,
       },
       include: { deliveries: true, payments: true },
     });
@@ -124,6 +133,7 @@ export async function PUT(req: NextRequest) {
       customerName,
       phone,
       dailyQuantity,
+      linkedHouseholdCode,
     } = body;
 
     if (!customerId) {
@@ -169,9 +179,22 @@ export async function PUT(req: NextRequest) {
     }
 
     // 2. Customer profile edit (without deliveryDate)
-    if (!deliveryDate && (flatNumber !== undefined || customerName !== undefined || phone !== undefined || dailyQuantity !== undefined)) {
+    if (
+      !deliveryDate &&
+      (flatNumber !== undefined ||
+        customerName !== undefined ||
+        phone !== undefined ||
+        dailyQuantity !== undefined ||
+        linkedHouseholdCode !== undefined)
+    ) {
       const parsedDaily = dailyQuantity !== undefined ? parseFloat(dailyQuantity) : undefined;
       const nextFlat = flatNumber !== undefined ? String(flatNumber).trim() : undefined;
+      const nextSyncCode =
+        linkedHouseholdCode !== undefined
+          ? typeof linkedHouseholdCode === 'string' && linkedHouseholdCode.trim()
+            ? linkedHouseholdCode.trim().toUpperCase()
+            : null
+          : undefined;
       await prisma.routeCustomer.update({
         where: { id: customerId },
         data: {
@@ -180,6 +203,7 @@ export async function PUT(req: NextRequest) {
           customerName: customerName !== undefined ? String(customerName).trim() : undefined,
           phone: phone !== undefined ? String(phone).trim() || null : undefined,
           dailyQuantity: parsedDaily !== undefined && Number.isFinite(parsedDaily) ? Math.max(0, parsedDaily) : undefined,
+          linkedHouseholdCode: nextSyncCode,
         },
       });
       const updated = await loadFull();
@@ -195,6 +219,7 @@ export async function PUT(req: NextRequest) {
     const resolvedAction = action || 'received';
     const qty = resolvedAction === 'absent' ? 0 : Math.max(0, parseFloat(quantity) || 0);
     const newAmount = resolvedAction === 'absent' ? 0 : qty * unitRate;
+    const initialConfirmationStatus = customer.linkedHouseholdCode ? 'pending' : 'unlinked';
 
     await prisma.$transaction(async (tx) => {
       if (mode === 'add' && resolvedAction !== 'absent') {
@@ -208,6 +233,7 @@ export async function PUT(req: NextRequest) {
             rateApplied: unitRate,
             amount: newAmount,
             notes: notes || (resolvedAction === 'extra' ? `Extra ${trade.unit}` : 'Quick delivery'),
+            confirmationStatus: initialConfirmationStatus,
           },
         });
         return;
@@ -235,6 +261,9 @@ export async function PUT(req: NextRequest) {
             rateApplied: unitRate,
             amount: newAmount,
             notes: notes || (resolvedAction === 'absent' ? 'Chhutti' : undefined),
+            confirmationStatus: initialConfirmationStatus,
+            disputeNote: null,
+            confirmedAt: null,
           },
         });
       } else {
@@ -248,6 +277,7 @@ export async function PUT(req: NextRequest) {
             rateApplied: unitRate,
             amount: newAmount,
             notes: notes || (resolvedAction === 'absent' ? 'Chhutti' : undefined),
+            confirmationStatus: initialConfirmationStatus,
           },
         });
       }

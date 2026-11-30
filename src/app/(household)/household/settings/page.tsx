@@ -39,6 +39,8 @@ export default function HouseholdSettingsPage() {
   const [syncCodeInput, setSyncCodeInput] = useState(household.syncCode);
   const [householdNameInput, setHouseholdNameInput] = useState(household.name);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [joinStatus, setJoinStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Add custom vendor modal
   const [showAddVendor, setShowAddVendor] = useState(false);
@@ -88,6 +90,22 @@ export default function HouseholdSettingsPage() {
       setTimeout(() => setSyncMessage(null), 2500);
     } else {
       setSyncMessage(res.error || 'Could not update household');
+    }
+  };
+
+  const handleJoinHousehold = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = joinCodeInput.trim().toUpperCase();
+    if (!code) return;
+    setJoinStatus(null);
+    const res = await updateHousehold({ joinSyncCode: code });
+    if (res.ok) {
+      playSuccessChime();
+      setJoinCodeInput('');
+      setJoinStatus({ ok: true, text: `Joined family ledger (${code})! Vendors & entries synced.` });
+      await fetchVendors();
+    } else {
+      setJoinStatus({ ok: false, text: res.error || `Household code "${code}" not found.` });
     }
   };
 
@@ -209,6 +227,38 @@ export default function HouseholdSettingsPage() {
           </div>
         </form>
         {syncMessage && <p className="text-xs font-semibold text-emerald-700">{syncMessage}</p>}
+
+        {/* Join Existing Household by Sync Code */}
+        <div className="bg-blue-50/70 border border-blue-200/80 rounded-2xl p-4 space-y-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-black text-blue-950">Join an Existing Family Ledger</p>
+              <p className="text-[11px] text-blue-800/80 font-medium">
+                Enter a family member&apos;s Household Sync Code (e.g. <span className="font-mono font-bold">SHARMA-402</span>) to share the same doorstep ledger.
+              </p>
+            </div>
+            <form onSubmit={handleJoinHousehold} className="flex items-center gap-2 text-xs flex-shrink-0">
+              <input
+                type="text"
+                placeholder="e.g. SHARMA-402"
+                value={joinCodeInput}
+                onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                className="w-36 font-mono font-bold uppercase text-slate-900 px-3 py-2 rounded-xl border border-blue-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <button
+                type="submit"
+                className="bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold px-3.5 py-2 rounded-xl transition-all"
+              >
+                Join Ledger
+              </button>
+            </form>
+          </div>
+          {joinStatus && (
+            <p className={`text-xs font-bold ${joinStatus.ok ? 'text-emerald-700' : 'text-rose-700'}`}>
+              {joinStatus.text}
+            </p>
+          )}
+        </div>
 
         {/* Persisted FamilyMember Pills */}
         <div>
