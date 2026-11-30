@@ -159,12 +159,19 @@ export default function HouseholdHomePage() {
     const onOnline = () => {
       void syncOfflineQueue();
     };
+    const onDataUpdated = () => {
+      void Promise.all([fetchEntries(selectedDate), fetchVendors(), fetchConfirmations()]);
+    };
     window.addEventListener('online', onOnline);
+    window.addEventListener('rozhisaab:data-updated', onDataUpdated);
     if (navigator.onLine) {
       void syncOfflineQueue();
     }
-    return () => window.removeEventListener('online', onOnline);
-  }, [syncOfflineQueue]);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('rozhisaab:data-updated', onDataUpdated);
+    };
+  }, [syncOfflineQueue, fetchEntries, fetchVendors, fetchConfirmations, selectedDate]);
 
   const handleConfirmDecision = async (
     deliveryId: string,

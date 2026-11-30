@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { playSuccessChime } from '@/lib/chime';
 import { isAudioMuted, setAudioMuted, subscribeAudioPref } from '@/lib/audio-prefs';
+import CommandPalette from '@/components/CommandPalette';
 import { useVendor } from './VendorContext';
 
 const VENDOR_NAV = [
@@ -99,8 +100,14 @@ export default function VendorNavbar() {
             })}
           </nav>
 
-          {/* Right: Audio Mute + Persona Switcher + Route/Account Menu */}
+          {/* Right: Quick Command + Audio Mute + Persona Switcher + Route/Account Menu */}
           <div className="flex items-center gap-2 flex-shrink-0">
+            <CommandPalette
+              persona="vendor"
+              activeRouteId={activeRoute.id}
+              onSwitchPersona={switchToHousehold}
+              onLogout={logout}
+            />
             <button
               type="button"
               onClick={toggleMute}

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { playSuccessChime } from '@/lib/chime';
 import { isAudioMuted, setAudioMuted, subscribeAudioPref } from '@/lib/audio-prefs';
+import CommandPalette from '@/components/CommandPalette';
 import { useHousehold } from './HouseholdContext';
 
 const HOUSEHOLD_NAV = [
@@ -115,8 +116,14 @@ export default function HouseholdNavbar() {
             })}
           </nav>
 
-          {/* Right: Audio Mute + Persona Switcher + Unified Profile Menu */}
+          {/* Right: Quick Command + Audio Mute + Persona Switcher + Unified Profile Menu */}
           <div className="flex items-center gap-2 flex-shrink-0">
+            <CommandPalette
+              persona="household"
+              activeMemberName={activeMember.name}
+              onSwitchPersona={switchToVendor}
+              onLogout={logout}
+            />
             <button
               type="button"
               onClick={toggleMute}

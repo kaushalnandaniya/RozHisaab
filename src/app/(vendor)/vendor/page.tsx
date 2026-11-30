@@ -108,12 +108,19 @@ export default function VendorHomePage() {
     const onOnline = () => {
       void syncOfflineQueue();
     };
+    const onDataUpdated = () => {
+      void fetchCustomers(false);
+    };
     window.addEventListener('online', onOnline);
+    window.addEventListener('rozhisaab:data-updated', onDataUpdated);
     if (navigator.onLine) {
       void syncOfflineQueue();
     }
-    return () => window.removeEventListener('online', onOnline);
-  }, [syncOfflineQueue]);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('rozhisaab:data-updated', onDataUpdated);
+    };
+  }, [syncOfflineQueue, fetchCustomers]);
 
   const handleTranscript = async (transcript: string) => {
     if (!transcript.trim()) return;

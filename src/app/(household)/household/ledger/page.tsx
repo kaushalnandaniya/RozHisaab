@@ -3,7 +3,20 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useHousehold } from '@/components/household/HouseholdContext';
-import { IndianRupee, Droplets, ChevronLeft, ChevronRight, Trash2, ArrowRight, Pencil } from 'lucide-react';
+import {
+  IndianRupee,
+  Droplets,
+  ChevronLeft,
+  ChevronRight,
+  Trash2,
+  ArrowRight,
+  Pencil,
+  Download,
+  Target,
+  TrendingUp,
+  Check,
+  PieChart
+} from 'lucide-react';
 import { formatMonthLabel, monthOf, shiftMonth, todayISO } from '@/lib/dates';
 import { formatQty } from '@/lib/persona';
 import EntryEditorModal, { EditableEntry } from '@/components/EntryEditorModal';
@@ -49,8 +62,105 @@ export default function HouseholdLedgerPage() {
   const [loading, setLoading] = useState(true);
   const [editingEntry, setEditingEntry] = useState<EditableEntry | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [monthlyBudget, setMonthlyBudget] = useState<number>(5000);
+  const [editingBudget, setEditingBudget] = useState(false);
+  const [budgetDraft, setBudgetDraft] = useState('5000');
 
   const monthLabel = formatMonthLabel(activeMonth);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !household.syncCode) return;
+    const saved = window.localStorage.getItem(`rozhisaab:budget:${household.syncCode}`);
+    const parsed = saved ? parseFloat(saved) : NaN;
+    if (Number.isFinite(parsed) && parsed > 0) {
+      setMonthlyBudget(parsed);
+      setBudgetDraft(String(Math.round(parsed)));
+    } else {
+      setMonthlyBudget(5000);
+      setBudgetDraft('5000');
+    }
+  }, [household.syncCode]);
+
+  const handleSaveBudget = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = parseFloat(budgetDraft);
+    if (!Number.isFinite(parsed) || parsed < 100) return;
+    setMonthlyBudget(parsed);
+    setEditingBudget(false);
+    if (typeof window !== 'undefined' && household.syncCode) {
+      window.localStorage.setItem(`rozhisaab:budget:${household.syncCode}`, String(Math.round(parsed)));
+    }
+    playSuccessChime();
+    setToastMsg(`Monthly doorstep budget set to ₹${Math.round(parsed).toLocaleString('en-IN')}.`);
+  };
+
+  const handleExportCsv = () => {
+    const csvCell = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const rows: string[] = [
+      ['Date', 'Vendor', 'Category', 'Action', 'Quantity', 'Unit', 'Amount (INR)', 'Logged By', 'Notes'].map(csvCell).join(','),
+    ];
+
+    const flatEntries: Array<{
+      entryDate: string;
+      vendorName: string;
+      category: string;
+      action: string;
+      quantity: number;
+      unit: string;
+      amount: number;
+      loggedBy: string;
+      notes: string;
+    }> = [];
+
+    for (const v of vendors) {
+      for (const e of v.entries) {
+        let notes = '';
+        if (e.metadata) {
+          try {
+            const parsed = JSON.parse(e.metadata);
+            const parts: string[] = [];
+            if (parsed.emptyReturned) parts.push(`Empty jars returned: ${parsed.emptyReturned}`);
+            if (parsed.notes) parts.push(String(parsed.notes));
+            notes = parts.join(' | ');
+          } catch {
+            notes = '';
+          }
+        }
+        flatEntries.push({
+          entryDate: e.entryDate,
+          vendorName: v.displayName,
+          category: v.category,
+          action: e.action,
+          quantity: e.quantity,
+          unit: e.unit,
+          amount: e.amountCalculated,
+          loggedBy: e.loggedBy || '',
+          notes,
+        });
+      }
+    }
+
+    flatEntries.sort((a, b) => a.entryDate.localeCompare(b.entryDate));
+    for (const r of flatEntries) {
+      rows.push(
+        [r.entryDate, r.vendorName, r.category, r.action, r.quantity, r.unit, r.amount.toFixed(2), r.loggedBy, r.notes]
+          .map(csvCell)
+          .join(',')
+      );
+    }
+
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `rozhisaab-ledger-${(household.syncCode || 'home').toLowerCase()}-${activeMonth}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    playSuccessChime();
+    setToastMsg(`Exported ${flatEntries.length} ledger rows for ${monthLabel}.`);
+  };
 
   const fetchVendors = useCallback(async (monthStr: string) => {
     setLoading(true);
@@ -117,40 +227,67 @@ export default function HouseholdLedgerPage() {
     0
   );
   const totalPayable = vendors.reduce((acc, v) => acc + (v.summary?.netPayable || 0), 0);
+  const totalEntryCount = vendors.reduce((acc, v) => acc + v.entries.length, 0);
+
+  const budgetPct = monthlyBudget > 0 ? Math.min(100, Math.round((totalBilled / monthlyBudget) * 100)) : 0;
+  const overBudget = totalBilled > monthlyBudget;
+  const todayStr = todayISO();
+  const isCurrentMonth = activeMonth === monthOf(todayStr);
+  const [yearNum, monthNum] = activeMonth.split('-').map(Number);
+  const daysInMonth = yearNum && monthNum ? new Date(yearNum, monthNum, 0).getDate() : 30;
+  const currentDayNum = Math.max(1, parseInt(todayStr.slice(8, 10), 10) || 1);
+  const projectedMonthEnd = isCurrentMonth && totalBilled > 0 ? Math.round((totalBilled / currentDayNum) * daysInMonth) : null;
+
+  const spendBreakdown = [...vendors]
+    .filter((v) => (v.summary?.totalCharges || 0) > 0)
+    .sort((a, b) => (b.summary?.totalCharges || 0) - (a.summary?.totalCharges || 0));
 
   return (
     <div className="space-y-6">
-      {/* Top Header + Month Navigator */}
+      {/* Top Header + Month Navigator + CSV Export */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
             Monthly Ledger
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            {household.name} • Date-wise deliveries, advances &amp; net payable
+            {household.name} • Date-wise deliveries, budget insights &amp; net payable
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-2xl p-1.5 shadow-2xs self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
-            onClick={() => setActiveMonth((m) => shiftMonth(m, -1))}
-            className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-600"
-            title="Previous Month"
+            onClick={handleExportCsv}
+            disabled={totalEntryCount === 0}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-white hover:bg-slate-50 disabled:opacity-50 border border-slate-200 text-xs font-bold text-slate-700 shadow-2xs transition-colors"
+            title="Download monthly ledger as CSV"
           >
-            <ChevronLeft className="w-4 h-4" />
+            <Download className="w-3.5 h-3.5 text-blue-600" />
+            <span>Export CSV</span>
           </button>
-          <span className="text-xs font-extrabold text-slate-900 px-3 min-w-[110px] text-center">
-            {monthLabel}
-          </span>
-          <button
-            type="button"
-            onClick={() => setActiveMonth((m) => shiftMonth(m, 1))}
-            className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-600"
-            title="Next Month"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
+
+          <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-2xl p-1.5 shadow-2xs">
+            <button
+              type="button"
+              onClick={() => setActiveMonth((m) => shiftMonth(m, -1))}
+              className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-600"
+              title="Previous Month"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="text-xs font-extrabold text-slate-900 px-3 min-w-[110px] text-center">
+              {monthLabel}
+            </span>
+            <button
+              type="button"
+              onClick={() => setActiveMonth((m) => shiftMonth(m, 1))}
+              className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-600"
+              title="Next Month"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -176,6 +313,162 @@ export default function HouseholdLedgerPage() {
             <IndianRupee className="w-4 h-4" />
             {totalPayable.toFixed(0)}
           </span>
+        </div>
+      </div>
+
+      {/* Monthly Budget & Category Spend Breakdown */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* Budget Meter */}
+        <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-3xl p-5 shadow-2xs space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                <Target className="w-4 h-4" />
+              </span>
+              <div>
+                <h2 className="text-xs font-extrabold text-slate-900">Monthly Doorstep Budget</h2>
+                <p className="text-[11px] text-slate-500">{monthLabel} spend vs. target</p>
+              </div>
+            </div>
+
+            {editingBudget ? (
+              <form onSubmit={handleSaveBudget} className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  min={100}
+                  step={100}
+                  value={budgetDraft}
+                  onChange={(e) => setBudgetDraft(e.target.value)}
+                  className="w-20 px-2 py-1 rounded-lg border border-blue-300 text-xs font-bold text-slate-900 bg-blue-50/40 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  aria-label="Monthly budget in rupees"
+                />
+                <button
+                  type="submit"
+                  className="p-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+                  title="Save budget"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setBudgetDraft(String(Math.round(monthlyBudget)));
+                  setEditingBudget(true);
+                }}
+                className="text-xs font-bold text-slate-600 hover:text-blue-700 bg-slate-100 hover:bg-blue-50 px-2.5 py-1 rounded-lg inline-flex items-center gap-1 transition-colors"
+              >
+                <span>₹{Math.round(monthlyBudget).toLocaleString('en-IN')}</span>
+                <Pencil className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span className={overBudget ? 'text-rose-700' : 'text-slate-700'}>
+                ₹{Math.round(totalBilled).toLocaleString('en-IN')} spent ({Math.round((totalBilled / Math.max(1, monthlyBudget)) * 100)}%)
+              </span>
+              <span className={overBudget ? 'text-rose-600' : 'text-emerald-700'}>
+                {overBudget
+                  ? `₹${Math.round(totalBilled - monthlyBudget).toLocaleString('en-IN')} over`
+                  : `₹${Math.round(monthlyBudget - totalBilled).toLocaleString('en-IN')} left`}
+              </span>
+            </div>
+            <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${
+                  overBudget
+                    ? 'bg-rose-500'
+                    : budgetPct >= 80
+                    ? 'bg-amber-500'
+                    : 'bg-emerald-500'
+                }`}
+                style={{ width: `${budgetPct}%` }}
+              />
+            </div>
+          </div>
+
+          {projectedMonthEnd !== null && (
+            <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200/70 rounded-xl px-3 py-2 text-[11px]">
+              <span className="text-slate-600 font-semibold flex items-center gap-1.5">
+                <TrendingUp className="w-3.5 h-3.5 text-blue-600" />
+                Projected month-end pace
+              </span>
+              <span
+                className={`font-extrabold tabular-nums ${
+                  projectedMonthEnd > monthlyBudget ? 'text-amber-700' : 'text-slate-900'
+                }`}
+              >
+                ~₹{projectedMonthEnd.toLocaleString('en-IN')}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Category Spend Breakdown */}
+        <div className="lg:col-span-7 bg-white border border-slate-200/90 rounded-3xl p-5 shadow-2xs space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                <PieChart className="w-4 h-4" />
+              </span>
+              <div>
+                <h2 className="text-xs font-extrabold text-slate-900">Spend Breakdown by Vendor</h2>
+                <p className="text-[11px] text-slate-500">Click a vendor to filter logs below</p>
+              </div>
+            </div>
+            <span className="text-[11px] font-bold text-slate-400">
+              {totalEntryCount} log{totalEntryCount === 1 ? '' : 's'}
+            </span>
+          </div>
+
+          {spendBreakdown.length === 0 ? (
+            <p className="text-xs text-slate-400 py-4 text-center bg-slate-50 rounded-2xl">
+              No billed entries in {monthLabel} yet. Log a delivery to see your category breakdown.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {spendBreakdown.map((v) => {
+                const share = totalBilled > 0 ? Math.round((v.summary.totalCharges / totalBilled) * 100) : 0;
+                const isSelected = selectedCategory === v.category;
+                return (
+                  <button
+                    type="button"
+                    key={v.id}
+                    onClick={() => setSelectedCategory(isSelected ? 'all' : v.category)}
+                    className={`w-full text-left p-2 rounded-xl transition-colors ${
+                      isSelected ? 'bg-blue-50 ring-1 ring-blue-200' : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs mb-1">
+                      <span className="font-bold text-slate-800 flex items-center gap-1.5 truncate">
+                        <span>{v.icon}</span>
+                        <span className="truncate">{v.displayName.split('(')[0].trim()}</span>
+                        <span className="text-[11px] font-semibold text-slate-400">
+                          ({formatQty(v.summary.totalQuantity)} {v.unit})
+                        </span>
+                      </span>
+                      <span className="font-extrabold text-slate-900 tabular-nums flex-shrink-0 ml-2">
+                        ₹{v.summary.totalCharges.toFixed(0)}{' '}
+                        <span className="text-[11px] font-semibold text-slate-400">({share}%)</span>
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{
+                          width: `${Math.max(4, share)}%`,
+                          backgroundColor: v.color || '#3B82F6',
+                        }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 

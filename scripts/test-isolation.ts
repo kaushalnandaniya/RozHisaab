@@ -110,7 +110,40 @@ async function runLiveApiChecks(baseUrl: string) {
     return { status: res.status, data, cookie: cookiePair, setCookie: rawSetCookie };
   };
 
-  // 3.0 Verify all isolated Next.js pages + /login + legacy redirects return 200
+  // 3.0 Verify strict login gate (unauthenticated & tampered cookies redirect to /login)
+  const loginRes = await fetch(`${baseUrl}/login`, { redirect: 'manual' });
+  assert(loginRes.status === 200, 'Public /login page resolves cleanly (HTTP 200)');
+
+  for (const gated of ['/', '/household', '/household/ledger', '/vendor', '/vendor/invoices']) {
+    const r = await fetch(`${baseUrl}${gated}`, { redirect: 'manual' });
+    const loc = r.headers.get('location') || '';
+    assert(
+      r.status >= 300 && r.status < 400 && loc.includes('/login'),
+      `Strict login gate redirects unauthenticated ${gated} -> /login (HTTP ${r.status})`
+    );
+  }
+
+  const forgedRes = await fetch(`${baseUrl}/household`, {
+    redirect: 'manual',
+    headers: { Cookie: 'rozhisaab_session=forged.12345.invalidsignature' },
+  });
+  const forgedLoc = forgedRes.headers.get('location') || '';
+  assert(
+    forgedRes.status >= 300 && forgedRes.status < 400 && forgedLoc.includes('/login'),
+    'Tampered rozhisaab_session cookie is rejected and redirected to /login'
+  );
+
+  // 3.0b Explicit Opt-In Demo Mode unlocks all pages cleanly
+  const demoStart = await json('/api/auth/demo', {
+    method: 'POST',
+    body: JSON.stringify({ persona: 'household' }),
+  });
+  const demoCookie = demoStart.setCookie.includes('rozhisaab_demo=1') ? 'rozhisaab_demo=1' : '';
+  assert(
+    demoStart.status === 200 && Boolean(demoCookie) && demoStart.data.redirectTo === '/household',
+    'POST /api/auth/demo sets rozhisaab_demo=1 and returns /household'
+  );
+
   for (const route of [
     '/login',
     '/household',
@@ -126,8 +159,8 @@ async function runLiveApiChecks(baseUrl: string) {
     '/settle',
     '/vendors',
   ]) {
-    const r = await fetch(`${baseUrl}${route}`);
-    assert(r.status === 200, `Route ${route} resolves cleanly (HTTP ${r.status})`);
+    const r = await fetch(`${baseUrl}${route}`, { headers: { Cookie: demoCookie } });
+    assert(r.status === 200, `Demo-unlocked route ${route} resolves cleanly (HTTP ${r.status})`);
   }
 
   const today = todayISO();
@@ -533,9 +566,13 @@ async function runLiveApiChecks(baseUrl: string) {
         identifier: `iso_b_${ts}@test.local`,
         displayName: 'User Beta',
         password: 'password123',
+        startingPersona: 'vendor',
       }),
     });
-    assert(regB.status === 201 && Boolean(regB.cookie), 'Register Account B succeeds with separate cookie');
+    assert(
+      regB.status === 201 && Boolean(regB.cookie) && regB.data.activePersona === 'vendor',
+      'Register Account B with startingPersona="vendor" succeeds with separate cookie'
+    );
     if (regB.data.account?.id) createdAccountIds.push(regB.data.account.id);
 
     const meA = await json('/api/auth/me', { headers: { Cookie: regA.cookie } });

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { attachSessionCookie, hashPassword } from '@/lib/auth';
 import { provisionAccountWorkspace } from '@/lib/db/context';
+import { normalizePersona } from '@/lib/persona';
 
 export async function POST(req: NextRequest) {
   try {
@@ -9,6 +10,7 @@ export async function POST(req: NextRequest) {
     const rawIdentifier = typeof body?.identifier === 'string' ? body.identifier.trim().toLowerCase() : '';
     const rawName = typeof body?.displayName === 'string' ? body.displayName.trim() : '';
     const rawPassword = typeof body?.password === 'string' ? body.password : '';
+    const startingPersona = normalizePersona(body?.startingPersona);
 
     if (rawIdentifier.length < 4) {
       return NextResponse.json(
@@ -45,10 +47,13 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    const session = await provisionAccountWorkspace({
-      id: account.id,
-      displayName: account.displayName,
-    });
+    const session = await provisionAccountWorkspace(
+      {
+        id: account.id,
+        displayName: account.displayName,
+      },
+      startingPersona
+    );
 
     const res = NextResponse.json(
       {

@@ -36,7 +36,10 @@ function generateUniqueSyncCode(prefix: string = 'HOME'): string {
  * Provisions a fresh isolated Household + VendorBusiness + WorkspaceSession
  * for a newly registered Account.
  */
-export async function provisionAccountWorkspace(account: { id: string; displayName: string }) {
+export async function provisionAccountWorkspace(
+  account: { id: string; displayName: string },
+  startingPersona: Persona = 'household'
+) {
   const syncCode = generateUniqueSyncCode(account.displayName);
 
   const household = await prisma.household.create({
@@ -77,7 +80,7 @@ export async function provisionAccountWorkspace(account: { id: string; displayNa
   return prisma.workspaceSession.create({
     data: {
       accountId: account.id,
-      activePersona: 'household',
+      activePersona: normalizePersona(startingPersona),
       activeHouseholdId: household.id,
       activeVendorBizId: business.id,
       activeRouteId: business.routes[0]?.id ?? null,

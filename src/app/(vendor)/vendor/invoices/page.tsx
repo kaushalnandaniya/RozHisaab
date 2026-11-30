@@ -64,6 +64,8 @@ export default function VendorInvoicesPage() {
   const [payNote, setPayNote] = useState('');
   const [savingPayment, setSavingPayment] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [billFilter, setBillFilter] = useState<'all' | 'pending' | 'settled'>('all');
+  const [bulkCopied, setBulkCopied] = useState(false);
 
   const monthLabel = formatMonthLabel(activeMonth);
 
@@ -218,6 +220,41 @@ export default function VendorInvoicesPage() {
     return `https://wa.me/${formattedPhone}?text=${encodeURIComponent(message)}`;
   };
 
+  const totalRouteBilled = customers.reduce((sum, c) => sum + (c.totalBilled || 0), 0);
+  const totalRoutePaid = customers.reduce((sum, c) => sum + (c.totalPaid || 0), 0);
+  const totalRoutePending = customers.reduce((sum, c) => sum + (c.pendingBalance || 0), 0);
+  const pendingCustomers = customers.filter((c) => c.pendingBalance > 0);
+  const settledCount = customers.length - pendingCustomers.length;
+  const collectionPct =
+    totalRouteBilled > 0 ? Math.min(100, Math.round((totalRoutePaid / totalRouteBilled) * 100)) : 100;
+
+  const filteredCustomers = customers.filter((c) => {
+    if (billFilter === 'pending') return c.pendingBalance > 0;
+    if (billFilter === 'settled') return c.pendingBalance <= 0;
+    return true;
+  });
+
+  const handleCopyAllReminders = () => {
+    if (pendingCustomers.length === 0) return;
+    const cleanUpi = business.upiPhone ? business.upiPhone.replace(/[^0-9]/g, '') : '';
+    const lines = [
+      `📋 *${business.businessName} — Pending Dues (${monthLabel})*`,
+      `Route: ${activeRoute.name}`,
+      `-----------------------------------`,
+      ...pendingCustomers.map(
+        (c, i) => `${i + 1}. ${c.flatNumber} (${c.customerName}): ₹${c.pendingBalance.toFixed(0)}`
+      ),
+      `-----------------------------------`,
+      `💰 *Total Pending:* ₹${totalRoutePending.toFixed(0)} across ${pendingCustomers.length} flat(s)`,
+      ...(cleanUpi ? [`📲 *UPI:* ${cleanUpi}@upi`] : []),
+    ];
+    navigator.clipboard.writeText(lines.join('\n'));
+    playSuccessChime();
+    setBulkCopied(true);
+    setToastMsg(`Copied pending dues summary for ${pendingCustomers.length} flat(s).`);
+    setTimeout(() => setBulkCopied(false), 2500);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -226,29 +263,95 @@ export default function VendorInvoicesPage() {
             Bills &amp; Collections
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            {activeRoute.name} • Share WhatsApp bills, show UPI QR, and record payments
+            {activeRoute.name} • Share WhatsApp bills, show UPI QR, and track vasooli progress
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-2xl p-1.5 shadow-2xs self-start sm:self-auto">
-          <button onClick={() => setActiveMonth((m) => shiftMonth(m, -1))} className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-600">
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <span className="text-xs font-extrabold text-slate-900 px-3 min-w-[110px] text-center">{monthLabel}</span>
-          <button onClick={() => setActiveMonth((m) => shiftMonth(m, 1))} className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-600">
-            <ChevronRight className="w-4 h-4" />
-          </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {pendingCustomers.length > 0 && (
+            <button
+              type="button"
+              onClick={handleCopyAllReminders}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-2xs transition-colors"
+            >
+              {bulkCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{bulkCopied ? 'Summary Copied!' : `Copy ${pendingCustomers.length} Pending Dues`}</span>
+            </button>
+          )}
+          <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-2xl p-1.5 shadow-2xs">
+            <button onClick={() => setActiveMonth((m) => shiftMonth(m, -1))} className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-600">
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="text-xs font-extrabold text-slate-900 px-3 min-w-[110px] text-center">{monthLabel}</span>
+            <button onClick={() => setActiveMonth((m) => shiftMonth(m, 1))} className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-600">
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </div>
+
+      {/* Route Vasooli Progress Card */}
+      {customers.length > 0 && (
+        <div className="bg-white border border-slate-200/90 rounded-3xl p-5 shadow-2xs space-y-3">
+          <div className="grid grid-cols-3 gap-3 text-left">
+            <div>
+              <span className="text-[11px] font-bold text-slate-400 uppercase block">Total Billed</span>
+              <span className="text-lg font-extrabold text-slate-900 tabular-nums">₹{totalRouteBilled.toFixed(0)}</span>
+            </div>
+            <div>
+              <span className="text-[11px] font-bold text-slate-400 uppercase block">Collected</span>
+              <span className="text-lg font-extrabold text-emerald-700 tabular-nums">₹{totalRoutePaid.toFixed(0)}</span>
+            </div>
+            <div>
+              <span className="text-[11px] font-bold text-slate-400 uppercase block">Pending Dues</span>
+              <span className="text-lg font-extrabold text-amber-700 tabular-nums">₹{totalRoutePending.toFixed(0)}</span>
+            </div>
+          </div>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span className="text-slate-700">Collection Progress ({collectionPct}%)</span>
+              <span className="text-emerald-700">
+                {settledCount} of {customers.length} flat{customers.length === 1 ? '' : 's'} settled
+              </span>
+            </div>
+            <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                style={{ width: `${collectionPct}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
         {/* Flat Selector */}
         <div className="md:col-span-5 lg:col-span-4 bg-white border border-slate-200/80 rounded-3xl p-5 shadow-xs space-y-3">
-          <label className="text-xs font-extrabold text-slate-500 uppercase tracking-wider block">
-            Kiski Vasooli Bhejni Hai? (Select Flat)
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">
+              Select Flat
+            </label>
+            <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-xl text-[11px] font-bold">
+              {(['all', 'pending', 'settled'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setBillFilter(tab)}
+                  className={`px-2 py-1 rounded-lg capitalize transition-colors ${
+                    billFilter === tab ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {tab === 'all' ? `All (${customers.length})` : tab === 'pending' ? `Due (${pendingCustomers.length})` : `Paid (${settledCount})`}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="flex md:flex-col gap-2 overflow-x-auto pb-1 md:pb-0 scrollbar-none">
-            {customers.map((c) => {
+            {filteredCustomers.length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-6 bg-slate-50 rounded-2xl w-full">
+                No flats match this filter.
+              </p>
+            ) : filteredCustomers.map((c) => {
               const isPaid = c.pendingBalance <= 0;
               return (
                 <button
