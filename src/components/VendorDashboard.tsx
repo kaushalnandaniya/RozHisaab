@@ -20,9 +20,10 @@ import {
   ChevronRight,
   Pencil,
   Check,
-  Wallet
+  Wallet,
+  RotateCcw
 } from 'lucide-react';
-import { playSuccessChime } from '@/lib/chime';
+import { playSuccessChime, playUndoChime, playWarningChime } from '@/lib/chime';
 import confetti from 'canvas-confetti';
 import { formatDayLabel, shiftISODate, todayISO } from '@/lib/dates';
 import { formatQty, tradeMeta } from '@/lib/persona';
@@ -61,6 +62,7 @@ interface VendorDashboardProps {
   selectedDate: string;
   onSelectDate: (date: string) => void;
   isProcessing: boolean;
+  loadingCustomers?: boolean;
   bulkBusy?: boolean;
   vendorBatchNotice: any[] | null;
   addedCustomerNotice?: any | null;
@@ -68,6 +70,10 @@ interface VendorDashboardProps {
   addFlatSignal?: number;
   onTranscript: (text: string) => void;
   onBulkDeliver?: () => Promise<void> | void;
+  onQuickFeedback?: (
+    message: string,
+    undo?: { customerId: string; deliveryId: string }
+  ) => void;
   onRefreshCustomers: () => Promise<void> | void;
   onOpenOnboarding: () => void;
 }
@@ -84,6 +90,7 @@ export default function VendorDashboard({
   selectedDate,
   onSelectDate,
   isProcessing,
+  loadingCustomers = false,
   bulkBusy = false,
   vendorBatchNotice,
   addedCustomerNotice,
@@ -91,6 +98,7 @@ export default function VendorDashboard({
   addFlatSignal = 0,
   onTranscript,
   onBulkDeliver,
+  onQuickFeedback,
   onRefreshCustomers,
 }: VendorDashboardProps) {
   const [showAddCustomerModal, setShowAddCustomerModal] = useState(false);
@@ -98,6 +106,14 @@ export default function VendorDashboard({
   const [quickBusyId, setQuickBusyId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [routeFilter, setRouteFilter] = useState<RouteFilter>('all');
+
+  // Quick Collect Payment Modal state
+  const [collectingCustomer, setCollectingCustomer] = useState<Customer | null>(null);
+  const [collectAmount, setCollectAmount] = useState('');
+  const [collectMethod, setCollectMethod] = useState<'upi' | 'cash' | 'bank'>('upi');
+  const [collectNote, setCollectNote] = useState('');
+  const [collectSaving, setCollectSaving] = useState(false);
+  const [collectError, setCollectError] = useState<string | null>(null);
 
   // Edit flat modal (flatNumber, name, phone, dailyQuantity, linkedHouseholdCode)
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
@@ -121,6 +137,18 @@ export default function VendorDashboard({
       setShowAddCustomerModal(true);
     }
   }, [addFlatSignal]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowAddCustomerModal(false);
+        setEditingCustomer(null);
+        setCollectingCustomer(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const trade = tradeMeta(vendorCategory);
   const today = todayISO();
@@ -146,53 +174,86 @@ export default function VendorDashboard({
     { label: '↩️ Undo Last', text: 'Arrey galat ho gaya, cancel karo' },
   ];
 
-  // Aggregate all deliveries on `selectedDate` per customer
-  const getDayAggregate = (c: Customer) => {
-    const rows = (c.deliveries || []).filter((d) => d.deliveryDate === selectedDate);
-    if (rows.length === 0) return null;
-    const totalQty = rows.reduce((sum, r) => sum + (r.action === 'absent' ? 0 : r.quantity), 0);
-    const isAbsent = totalQty === 0 && rows.some((r) => r.action === 'absent');
-    const isExtra =
-      !isAbsent &&
-      (rows.some((r) => r.action === 'extra') || (c.dailyQuantity > 0 && totalQty > c.dailyQuantity));
-    const disputedRow = rows.find((r) => r.confirmationStatus === 'disputed');
-    const confirmationStatus = disputedRow
-      ? 'disputed'
-      : rows.some((r) => r.confirmationStatus === 'pending')
-      ? 'pending'
-      : rows.some((r) => r.confirmationStatus === 'confirmed')
-      ? 'confirmed'
-      : 'unlinked';
-    return {
-      totalQty,
-      isAbsent,
-      isExtra,
-      count: rows.length,
-      confirmationStatus,
-      disputeNote: disputedRow?.disputeNote || null,
-    };
-  };
+  // Precompute day aggregates once per (customers, selectedDate) for smooth rendering on large towers
+  const {
+    dayAggregates,
+    deliveredFlatsCount,
+    absentFlatsCount,
+    eligibleBulkCount,
+    remainingCount,
+    duesCount,
+    totalReceivables,
+  } = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        totalQty: number;
+        isAbsent: boolean;
+        isExtra: boolean;
+        count: number;
+        confirmationStatus: string;
+        disputeNote: string | null;
+      }
+    >();
+    let delivered = 0;
+    let absent = 0;
+    let eligibleBulk = 0;
+    let remaining = 0;
+    let dues = 0;
+    let receivables = 0;
 
-  let deliveredFlatsCount = 0;
-  let absentFlatsCount = 0;
-  let eligibleBulkCount = 0;
-  let remainingCount = 0;
-  let duesCount = 0;
-  for (const c of customers) {
-    if ((c.pendingBalance || 0) > 0) duesCount += 1;
-    const agg = getDayAggregate(c);
-    if (!agg) {
-      remainingCount += 1;
-      if (c.dailyQuantity > 0) eligibleBulkCount += 1;
-      continue;
+    for (const c of customers) {
+      const bal = c.pendingBalance || 0;
+      receivables += bal;
+      if (bal > 0) dues += 1;
+
+      const rows = (c.deliveries || []).filter((d) => d.deliveryDate === selectedDate);
+      if (rows.length === 0) {
+        remaining += 1;
+        if (c.dailyQuantity > 0) eligibleBulk += 1;
+        continue;
+      }
+
+      const totalQty = rows.reduce((sum, r) => sum + (r.action === 'absent' ? 0 : r.quantity), 0);
+      const isAbsent = totalQty === 0 && rows.some((r) => r.action === 'absent');
+      const isExtra =
+        !isAbsent &&
+        (rows.some((r) => r.action === 'extra') || (c.dailyQuantity > 0 && totalQty > c.dailyQuantity));
+      const disputedRow = rows.find((r) => r.confirmationStatus === 'disputed');
+      const confirmationStatus = disputedRow
+        ? 'disputed'
+        : rows.some((r) => r.confirmationStatus === 'pending')
+        ? 'pending'
+        : rows.some((r) => r.confirmationStatus === 'confirmed')
+        ? 'confirmed'
+        : 'unlinked';
+
+      map.set(c.id, {
+        totalQty,
+        isAbsent,
+        isExtra,
+        count: rows.length,
+        confirmationStatus,
+        disputeNote: disputedRow?.disputeNote || null,
+      });
+
+      if (isAbsent) absent += 1;
+      else if (totalQty > 0) delivered += 1;
     }
-    if (agg.isAbsent) absentFlatsCount += 1;
-    else if (agg.totalQty > 0) deliveredFlatsCount += 1;
-  }
+
+    return {
+      dayAggregates: map,
+      deliveredFlatsCount: delivered,
+      absentFlatsCount: absent,
+      eligibleBulkCount: eligibleBulk,
+      remainingCount: remaining,
+      duesCount: dues,
+      totalReceivables: receivables,
+    };
+  }, [customers, selectedDate]);
 
   const completedCount = deliveredFlatsCount + absentFlatsCount;
   const completionPct = customers.length > 0 ? Math.round((completedCount / customers.length) * 100) : 0;
-  const totalReceivables = customers.reduce((sum, c) => sum + (c.pendingBalance || 0), 0);
 
   const filteredCustomers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -201,13 +262,13 @@ export default function VendorDashboard({
         const hay = `${c.flatNumber} ${c.customerName} ${c.phone || ''} ${c.linkedHouseholdCode || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
-      const agg = getDayAggregate(c);
+      const agg = dayAggregates.get(c.id);
       if (routeFilter === 'remaining') return !agg;
       if (routeFilter === 'done') return Boolean(agg);
       if (routeFilter === 'dues') return (c.pendingBalance || 0) > 0;
       return true;
     });
-  }, [customers, searchQuery, routeFilter, selectedDate]);
+  }, [customers, searchQuery, routeFilter, dayAggregates]);
 
   const selectedCalendarCustomer = selectedCalendarCustomerId
     ? customers.find((c) => c.id === selectedCalendarCustomerId) || null
@@ -266,15 +327,107 @@ export default function VendorDashboard({
           mode: isAbsent ? 'set' : mode,
         }),
       });
+      const data = await res.json();
       if (res.ok) {
         playSuccessChime();
-        confetti({ particleCount: 20, spread: 50, origin: { y: 0.85 } });
         await onRefreshCustomers();
+        const label = isAbsent
+          ? `${cLabel(customer)} marked Chhutti`
+          : `Logged ${formatQty(qty)} ${trade.short} for ${cLabel(customer)}`;
+        onQuickFeedback?.(
+          label,
+          data.deliveryId ? { customerId: customer.id, deliveryId: data.deliveryId } : undefined
+        );
+      } else {
+        playWarningChime();
+        onQuickFeedback?.(data.error || 'Could not update delivery.');
+      }
+    } catch (e) {
+      console.error(e);
+      playWarningChime();
+      onQuickFeedback?.('Network error while saving delivery.');
+    } finally {
+      setQuickBusyId(null);
+    }
+  };
+
+  const cLabel = (c: Customer) => `${c.flatNumber} (${c.customerName})`;
+
+  const handleClearDay = async (customerId: string, date: string) => {
+    setQuickBusyId(customerId);
+    try {
+      const res = await fetch('/api/vendor/customers', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerId,
+          deliveryDate: date,
+          clearDate: true,
+        }),
+      });
+      if (res.ok) {
+        playUndoChime();
+        await onRefreshCustomers();
+        const cust = customers.find((x) => x.id === customerId);
+        onQuickFeedback?.(`Cleared delivery for ${cust ? cLabel(cust) : 'flat'}.`);
       }
     } catch (e) {
       console.error(e);
     } finally {
       setQuickBusyId(null);
+    }
+  };
+
+  const openCollectModal = (c: Customer) => {
+    setCollectingCustomer(c);
+    setCollectAmount(c.pendingBalance > 0 ? String(Math.round(c.pendingBalance)) : '');
+    setCollectMethod('upi');
+    setCollectNote('');
+    setCollectError(null);
+  };
+
+  const handleCollectSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!collectingCustomer) return;
+    const amt = parseFloat(collectAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setCollectError('Enter a valid amount greater than ₹0.');
+      return;
+    }
+
+    setCollectSaving(true);
+    setCollectError(null);
+    try {
+      const res = await fetch('/api/vendor/payments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerId: collectingCustomer.id,
+          amount: amt,
+          method: collectMethod,
+          note: collectNote.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCollectError(data.error || 'Could not record payment.');
+        return;
+      }
+
+      playSuccessChime();
+      const clearedAll = data.customer?.pendingBalance <= 0;
+      if (clearedAll) {
+        confetti({ particleCount: 35, spread: 60, origin: { y: 0.75 } });
+      }
+      onQuickFeedback?.(
+        `Collected ₹${amt.toFixed(0)} (${collectMethod.toUpperCase()}) from ${cLabel(collectingCustomer)}.`
+      );
+      setCollectingCustomer(null);
+      await onRefreshCustomers();
+    } catch {
+      setCollectError('Network error while recording payment.');
+    } finally {
+      setCollectSaving(false);
     }
   };
 
@@ -618,7 +771,26 @@ export default function VendorDashboard({
 
           {/* Flat Delivery Cards */}
           <div className="space-y-3">
-            {filteredCustomers.length === 0 ? (
+            {loadingCustomers ? (
+              <div className="space-y-3" aria-label="Loading route flats">
+                {[1, 2, 3, 4].map((n) => (
+                  <div key={n} className="bg-white border border-slate-200/90 rounded-2xl p-4 animate-pulse space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="h-6 w-16 bg-slate-200 rounded-lg" />
+                        <div className="h-4 w-28 bg-slate-100 rounded-lg" />
+                      </div>
+                      <div className="h-5 w-14 bg-slate-100 rounded-lg" />
+                    </div>
+                    <div className="flex gap-2 pt-2 border-t border-slate-100">
+                      <div className="h-8 w-28 bg-slate-100 rounded-xl" />
+                      <div className="h-8 w-16 bg-slate-100 rounded-xl" />
+                      <div className="h-8 w-16 bg-slate-100 rounded-xl" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : filteredCustomers.length === 0 ? (
               <div className="bg-white border border-slate-200/90 rounded-3xl p-10 text-center space-y-2">
                 <p className="text-sm font-bold text-slate-800">
                   {customers.length === 0
@@ -635,7 +807,7 @@ export default function VendorDashboard({
               </div>
             ) : (
               filteredCustomers.map((c) => {
-                const agg = getDayAggregate(c);
+                const agg = dayAggregates.get(c.id) || null;
                 const busy = quickBusyId === c.id;
                 const regularQty = c.dailyQuantity > 0 ? c.dailyQuantity : trade.quickSteps[0];
 
@@ -779,6 +951,19 @@ export default function VendorDashboard({
                         >
                           Chhutti
                         </button>
+
+                        {agg && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleClearDay(c.id, selectedDate)}
+                            className="p-1.5 rounded-xl bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 hover:border-rose-200 transition-colors disabled:opacity-50"
+                            title={`Clear ${dateHeading}'s log for ${c.flatNumber}`}
+                            aria-label={`Clear ${dateHeading} log`}
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-1.5">
@@ -802,14 +987,15 @@ export default function VendorDashboard({
                           <span className="hidden sm:inline">Calendar</span>
                         </button>
 
-                        <Link
-                          href={`/vendor/invoices?customerId=${c.id}`}
+                        <button
+                          type="button"
+                          onClick={() => openCollectModal(c)}
                           className="text-xs font-bold px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center gap-1 transition-all"
-                          title="Collect payment / QR receipt"
+                          title="Quick collect payment"
                         >
                           <Wallet className="w-3.5 h-3.5 text-emerald-700" />
-                          <span className="hidden sm:inline">Pay</span>
-                        </Link>
+                          <span className="hidden sm:inline">Collect</span>
+                        </button>
 
                         <a
                           href={getWhatsAppInvoiceLink(c)}
@@ -843,7 +1029,145 @@ export default function VendorDashboard({
           isOpen={Boolean(selectedCalendarCustomer)}
           onClose={() => setSelectedCalendarCustomerId(null)}
           onUpdateDelivery={handleUpdateDeliveryFromCalendar}
+          onClearDelivery={handleClearDay}
         />
+      )}
+
+      {/* Quick Collect Payment Modal */}
+      {collectingCustomer && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCollectingCustomer(null);
+          }}
+        >
+          <div className="bg-white w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl border border-slate-200 text-slate-900">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">
+                  Collect Payment — {collectingCustomer.flatNumber}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {collectingCustomer.customerName} • Pending:{' '}
+                  <strong className="text-emerald-700 tabular-nums">
+                    ₹{collectingCustomer.pendingBalance.toFixed(0)}
+                  </strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCollectingCustomer(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {collectError && (
+              <div className="mt-3 rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">
+                {collectError}
+              </div>
+            )}
+
+            <form onSubmit={handleCollectSubmit} className="mt-4 space-y-3.5 text-xs">
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Amount Received (₹)</label>
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  required
+                  value={collectAmount}
+                  onChange={(e) => setCollectAmount(e.target.value)}
+                  placeholder="Enter amount"
+                  className="w-full text-lg font-extrabold text-slate-900 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                />
+                {collectingCustomer.pendingBalance > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    <button
+                      type="button"
+                      onClick={() => setCollectAmount(String(Math.round(collectingCustomer.pendingBalance)))}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold tabular-nums"
+                    >
+                      Full ₹{Math.round(collectingCustomer.pendingBalance)}
+                    </button>
+                    {collectingCustomer.pendingBalance >= 500 && (
+                      <button
+                        type="button"
+                        onClick={() => setCollectAmount('500')}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold"
+                      >
+                        ₹500
+                      </button>
+                    )}
+                    {collectingCustomer.pendingBalance >= 1000 && (
+                      <button
+                        type="button"
+                        onClick={() => setCollectAmount('1000')}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold"
+                      >
+                        ₹1000
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1.5">Payment Method</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'upi', label: 'UPI' },
+                      { id: 'cash', label: 'Cash' },
+                      { id: 'bank', label: 'Bank' },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setCollectMethod(m.id)}
+                      className={`py-2 rounded-xl font-bold border transition-all ${
+                        collectMethod === m.id
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Note (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Paid via GPay"
+                  value={collectNote}
+                  onChange={(e) => setCollectNote(e.target.value)}
+                  className="w-full font-medium text-slate-900 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={collectSaving}
+                  className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 active:scale-95 disabled:opacity-50 text-white font-bold text-sm rounded-xl shadow-sm transition-all"
+                >
+                  {collectSaving ? 'Recording...' : 'Record Payment'}
+                </button>
+                <Link
+                  href={`/vendor/invoices?customerId=${collectingCustomer.id}`}
+                  className="px-3.5 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl"
+                >
+                  UPI QR →
+                </Link>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* Add Customer Flat Modal */}

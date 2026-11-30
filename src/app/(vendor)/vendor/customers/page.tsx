@@ -80,6 +80,15 @@ export default function VendorCustomersPage() {
     await fetchCustomers();
   };
 
+  const handleClearDelivery = async (customerId: string, date: string) => {
+    await fetch('/api/vendor/customers', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ customerId, deliveryDate: date, clearDate: true }),
+    });
+    await fetchCustomers();
+  };
+
   const getCustomerMonthStats = (c: Customer) => {
     const prefix = `${activeMonth}-`;
     const rows = (c.deliveries || []).filter((d) => d.deliveryDate.startsWith(prefix));
@@ -364,6 +373,7 @@ export default function VendorCustomersPage() {
           isOpen={Boolean(selectedCalendarCustomer)}
           onClose={() => setSelectedCalendarCustomerId(null)}
           onUpdateDelivery={handleUpdateDelivery}
+          onClearDelivery={handleClearDelivery}
         />
       )}
     </div>

@@ -3,9 +3,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useHousehold } from '@/components/household/HouseholdContext';
-import { IndianRupee, Droplets, ChevronLeft, ChevronRight, Trash2, ArrowRight } from 'lucide-react';
-import { formatMonthLabel, monthOf, shiftMonth } from '@/lib/dates';
+import { IndianRupee, Droplets, ChevronLeft, ChevronRight, Trash2, ArrowRight, Pencil } from 'lucide-react';
+import { formatMonthLabel, monthOf, shiftMonth, todayISO } from '@/lib/dates';
 import { formatQty } from '@/lib/persona';
+import EntryEditorModal, { EditableEntry } from '@/components/EntryEditorModal';
+import UndoToast from '@/components/UndoToast';
+import { playSuccessChime, playUndoChime } from '@/lib/chime';
 
 interface VendorWithLedger {
   id: string;
@@ -27,21 +30,25 @@ interface VendorWithLedger {
   };
   entries: Array<{
     id: string;
+    vendorId?: string;
     entryDate: string;
     quantity: number;
     unit: string;
     action: string;
     amountCalculated: number;
+    metadata?: string | null;
     loggedBy?: string;
   }>;
 }
 
 export default function HouseholdLedgerPage() {
-  const { household } = useHousehold();
+  const { household, activeMember } = useHousehold();
   const [activeMonth, setActiveMonth] = useState<string>(() => monthOf());
   const [vendors, setVendors] = useState<VendorWithLedger[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [loading, setLoading] = useState(true);
+  const [editingEntry, setEditingEntry] = useState<EditableEntry | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const monthLabel = formatMonthLabel(activeMonth);
 
@@ -63,8 +70,42 @@ export default function HouseholdLedgerPage() {
   }, [household.id, activeMonth, fetchVendors]);
 
   const handleDeleteEntry = async (entryId: string) => {
-    await fetch(`/api/household/entries?id=${entryId}`, { method: 'DELETE' });
-    await fetchVendors(activeMonth);
+    const res = await fetch(`/api/household/entries?id=${entryId}`, { method: 'DELETE' });
+    if (res.ok) {
+      playUndoChime();
+      setToastMsg('Entry deleted.');
+      await fetchVendors(activeMonth);
+    }
+  };
+
+  const handleSaveEditedEntry = async (payload: {
+    id?: string;
+    vendorId: string;
+    vendorCategory: string;
+    vendorName: string;
+    entryDate: string;
+    quantity: number;
+    unit: string;
+    action: string;
+    emptyReturned?: number;
+    advanceAmount?: number;
+    notes?: string;
+  }) => {
+    try {
+      const res = await fetch('/api/household/entries', {
+        method: payload.id ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, loggedBy: activeMember.name }),
+      });
+      const data = await res.json();
+      if (!res.ok) return { ok: false, error: data.error || 'Update failed' };
+      playSuccessChime();
+      setToastMsg('Ledger entry updated.');
+      await fetchVendors(activeMonth);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Network error while updating entry.' };
+    }
   };
 
   const filteredVendors =
@@ -261,6 +302,25 @@ export default function HouseholdLedgerPage() {
                           ) : null}
                           <button
                             type="button"
+                            onClick={() =>
+                              setEditingEntry({
+                                id: e.id,
+                                vendorId: e.vendorId || vendor.id,
+                                entryDate: e.entryDate,
+                                quantity: e.quantity,
+                                unit: e.unit,
+                                action: e.action,
+                                amountCalculated: e.amountCalculated,
+                                metadata: e.metadata,
+                              })
+                            }
+                            className="p-1 text-slate-300 hover:text-blue-600 rounded-lg opacity-70 group-hover:opacity-100 transition-all"
+                            title="Edit entry"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handleDeleteEntry(e.id)}
                             className="p-1 text-slate-300 hover:text-rose-600 rounded-lg opacity-70 group-hover:opacity-100 transition-all"
                             title="Delete entry"
@@ -285,6 +345,20 @@ export default function HouseholdLedgerPage() {
           </div>
         ))}
       </div>
+
+      <EntryEditorModal
+        isOpen={Boolean(editingEntry)}
+        vendors={vendors}
+        defaultDate={editingEntry?.entryDate || todayISO()}
+        initialEntry={editingEntry}
+        activeMemberName={activeMember.name}
+        onClose={() => setEditingEntry(null)}
+        onSave={handleSaveEditedEntry}
+      />
+
+      {toastMsg && (
+        <UndoToast message={toastMsg} onDismiss={() => setToastMsg(null)} durationSeconds={4} />
+      )}
     </div>
   );
 }

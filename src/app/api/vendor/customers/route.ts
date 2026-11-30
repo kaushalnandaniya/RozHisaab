@@ -126,6 +126,8 @@ export async function PUT(req: NextRequest) {
       action,
       notes,
       clearBalance,
+      clearDate,
+      deleteDeliveryId,
       paymentMethod = 'upi',
       paymentNote,
       mode = 'set',
@@ -178,6 +180,27 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ success: true, customer: formatEnrichedCustomer(updated) });
     }
 
+    // 1b. Delete a specific CustomerDelivery by ID (for instant 1-tap Undo on quick deliveries)
+    if (typeof deleteDeliveryId === 'string' && deleteDeliveryId.trim()) {
+      await prisma.customerDelivery.deleteMany({
+        where: { id: deleteDeliveryId, customerId },
+      });
+      const updated = await loadFull();
+      return NextResponse.json({ success: true, customer: formatEnrichedCustomer(updated) });
+    }
+
+    // 1c. Clear / unmark all deliveries on a specific date so the flat returns to Remaining cleanly
+    if (clearDate === true) {
+      if (!isValidISODate(deliveryDate)) {
+        return NextResponse.json({ error: 'Missing or invalid deliveryDate (expected YYYY-MM-DD)' }, { status: 400 });
+      }
+      await prisma.customerDelivery.deleteMany({
+        where: { customerId, deliveryDate },
+      });
+      const updated = await loadFull();
+      return NextResponse.json({ success: true, cleared: true, customer: formatEnrichedCustomer(updated) });
+    }
+
     // 2. Customer profile edit (without deliveryDate)
     if (
       !deliveryDate &&
@@ -221,9 +244,9 @@ export async function PUT(req: NextRequest) {
     const newAmount = resolvedAction === 'absent' ? 0 : qty * unitRate;
     const initialConfirmationStatus = customer.linkedHouseholdCode ? 'pending' : 'unlinked';
 
-    await prisma.$transaction(async (tx) => {
+    const savedDeliveryId = await prisma.$transaction(async (tx) => {
       if (mode === 'add' && resolvedAction !== 'absent') {
-        await tx.customerDelivery.create({
+        const created = await tx.customerDelivery.create({
           data: {
             customerId,
             deliveryDate,
@@ -236,7 +259,7 @@ export async function PUT(req: NextRequest) {
             confirmationStatus: initialConfirmationStatus,
           },
         });
-        return;
+        return created.id;
       }
 
       // Canonical day-override: reconciles any multi-row deliveries on that date cleanly
@@ -266,8 +289,9 @@ export async function PUT(req: NextRequest) {
             confirmedAt: null,
           },
         });
+        return primary.id;
       } else {
-        await tx.customerDelivery.create({
+        const created = await tx.customerDelivery.create({
           data: {
             customerId,
             deliveryDate,
@@ -280,11 +304,16 @@ export async function PUT(req: NextRequest) {
             confirmationStatus: initialConfirmationStatus,
           },
         });
+        return created.id;
       }
     });
 
     const updated = await loadFull();
-    return NextResponse.json({ success: true, customer: formatEnrichedCustomer(updated) });
+    return NextResponse.json({
+      success: true,
+      deliveryId: savedDeliveryId,
+      customer: formatEnrichedCustomer(updated),
+    });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to update customer';
     return NextResponse.json({ error: message }, { status: 500 });

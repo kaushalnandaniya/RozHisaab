@@ -14,9 +14,10 @@ import {
   CheckCircle2,
   Trash2
 } from 'lucide-react';
-import { playSuccessChime } from '@/lib/chime';
+import { playSuccessChime, playUndoChime } from '@/lib/chime';
 import { formatMonthLabel, isValidMonth, monthOf, shiftMonth } from '@/lib/dates';
 import UpiQrCard from '@/components/UpiQrCard';
+import UndoToast from '@/components/UndoToast';
 
 interface Vendor {
   id: string;
@@ -43,10 +44,17 @@ export default function HouseholdSettlePage() {
   const [selectedVendorId, setSelectedVendorId] = useState<string | null>(null);
 
   const [summary, setSummary] = useState<any | null>(null);
+  const [billBreakdown, setBillBreakdown] = useState<{ totalCharges: number; advancesOnly: number; totalPaid: number }>({
+    totalCharges: 0,
+    advancesOnly: 0,
+    totalPaid: 0,
+  });
   const [shareUrl, setShareUrl] = useState<string>('');
   const [payments, setPayments] = useState<HouseholdPayment[]>([]);
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [savingPayment, setSavingPayment] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Record payment form
   const [payAmount, setPayAmount] = useState('');
@@ -85,6 +93,11 @@ export default function HouseholdSettlePage() {
       const res = await fetch(`/api/household/settle?vendorId=${vendorId}&month=${monthStr}`, { cache: 'no-store' });
       const data = await res.json();
       setSummary(data.summary || null);
+      setBillBreakdown({
+        totalCharges: Number(data.totalCharges) || 0,
+        advancesOnly: Number(data.advancesOnly) || 0,
+        totalPaid: Number(data.totalPaid) || 0,
+      });
       setShareUrl(data.shareUrl || '');
       setPayments(data.payments || []);
       if (data.summary?.totalAmountPayable > 0) {
@@ -118,30 +131,42 @@ export default function HouseholdSettlePage() {
 
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedVendorId) return;
+    if (!selectedVendorId || savingPayment) return;
     const amt = parseFloat(payAmount);
     if (!Number.isFinite(amt) || amt <= 0) return;
 
-    await fetch('/api/household/settle', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        vendorId: selectedVendorId,
-        month: activeMonth,
-        amount: amt,
-        method: payMethod,
-        note: payNote.trim() || undefined,
-      }),
-    });
-    playSuccessChime();
-    setPayNote('');
-    await fetchSettlement(selectedVendorId, activeMonth);
+    setSavingPayment(true);
+    try {
+      const res = await fetch('/api/household/settle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          vendorId: selectedVendorId,
+          month: activeMonth,
+          amount: amt,
+          method: payMethod,
+          note: payNote.trim() || undefined,
+        }),
+      });
+      if (res.ok) {
+        playSuccessChime();
+        setPayNote('');
+        setToastMsg(`Recorded ₹${amt.toFixed(0)} (${payMethod.toUpperCase()}) payment.`);
+        await fetchSettlement(selectedVendorId, activeMonth);
+      }
+    } finally {
+      setSavingPayment(false);
+    }
   };
 
   const handleDeletePayment = async (paymentId: string) => {
     if (!selectedVendorId) return;
-    await fetch(`/api/household/settle?id=${paymentId}`, { method: 'DELETE' });
-    await fetchSettlement(selectedVendorId, activeMonth);
+    const res = await fetch(`/api/household/settle?id=${paymentId}`, { method: 'DELETE' });
+    if (res.ok) {
+      playUndoChime();
+      setToastMsg('Payment reversed.');
+      await fetchSettlement(selectedVendorId, activeMonth);
+    }
   };
 
   return (
@@ -266,9 +291,10 @@ export default function HouseholdSettlePage() {
                   summaryLines={[
                     `Total Quantity: ${summary.totalQuantity} ${summary.unit}`,
                     `Rate: ₹${summary.unitRate}/${summary.unit}`,
-                    `Gross Billed: ₹${Number(summary.grossAmount || summary.totalAmountPayable).toFixed(0)}`,
-                    ...(summary.totalAdvancePaid > 0 ? [`Advances Paid: ₹${summary.totalAdvancePaid.toFixed(0)}`] : []),
-                    ...(summary.totalSettledPaid > 0 ? [`Settlements Paid: ₹${summary.totalSettledPaid.toFixed(0)}`] : []),
+                    `Gross Billed: ₹${billBreakdown.totalCharges.toFixed(0)}`,
+                    ...(billBreakdown.advancesOnly > 0 ? [`Advances Deducted: -₹${billBreakdown.advancesOnly.toFixed(0)}`] : []),
+                    ...(billBreakdown.totalPaid > 0 ? [`Payments Recorded: -₹${billBreakdown.totalPaid.toFixed(0)}`] : []),
+                    `Net Payable: ₹${summary.totalAmountPayable.toFixed(0)}`,
                   ]}
                   accent="blue"
                 />
@@ -313,9 +339,10 @@ export default function HouseholdSettlePage() {
                   />
                   <button
                     type="submit"
-                    className="bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold py-2.5 px-4 rounded-xl shadow-xs transition-all"
+                    disabled={savingPayment}
+                    className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 active:scale-95 text-white font-bold py-2.5 px-4 rounded-xl shadow-xs transition-all"
                   >
-                    Mark Paid
+                    {savingPayment ? 'Saving...' : 'Mark Paid'}
                   </button>
                 </form>
 
@@ -350,6 +377,10 @@ export default function HouseholdSettlePage() {
           )}
         </div>
       </div>
+
+      {toastMsg && (
+        <UndoToast message={toastMsg} onDismiss={() => setToastMsg(null)} durationSeconds={4} />
+      )}
     </div>
   );
 }

@@ -6,19 +6,20 @@ import HouseholdDashboard, {
   VendorConfirmationItem,
   HouseholdQuickLogPayload
 } from '@/components/HouseholdDashboard';
+import EntryEditorModal, { EditableEntry } from '@/components/EntryEditorModal';
 import VoiceAlertBanner, { VoiceAlert } from '@/components/VoiceAlertBanner';
 import UndoToast from '@/components/UndoToast';
 import { useHousehold } from '@/components/household/HouseholdContext';
 import { speakHindi } from '@/lib/tts';
 import { playSuccessChime, playWarningChime, playUndoChime } from '@/lib/chime';
-import { todayISO } from '@/lib/dates';
+import { shiftISODate, todayISO } from '@/lib/dates';
 import { enqueueVoiceCommand, flushVoiceQueue, getQueuedVoiceCommands } from '@/lib/offline-queue';
-import confetti from 'canvas-confetti';
-import { X, WifiOff, RefreshCw } from 'lucide-react';
+import { WifiOff, RefreshCw } from 'lucide-react';
 
 interface Entry {
   id: string;
   vendorId: string;
+  entryDate: string;
   quantity: number;
   unit: string;
   action: string;
@@ -53,6 +54,10 @@ export default function HouseholdHomePage() {
   const [confirmations, setConfirmations] = useState<VendorConfirmationItem[]>([]);
   const [confirmBusyId, setConfirmBusyId] = useState<string | null>(null);
   const [quickLogBusyId, setQuickLogBusyId] = useState<string | null>(null);
+  const [loadingEntries, setLoadingEntries] = useState(true);
+  const [canRepeatYesterday, setCanRepeatYesterday] = useState(false);
+  const [repeatBusy, setRepeatBusy] = useState(false);
+
   const [totalToday, setTotalToday] = useState(0);
   const [selectedDate, setSelectedDate] = useState<string>(() => todayISO());
 
@@ -61,34 +66,34 @@ export default function HouseholdHomePage() {
   const [addedVendorNotice, setAddedVendorNotice] = useState<any | null>(null);
   const [voiceAlert, setVoiceAlert] = useState<VoiceAlert | null>(null);
 
-  // Atomic batchId (from voice) OR single entryId (from manual) for UndoToast
   const [undoToken, setUndoToken] = useState<{ type: 'batch' | 'id'; value: string } | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [offlinePendingCount, setOfflinePendingCount] = useState(0);
   const [syncingOffline, setSyncingOffline] = useState(false);
 
-  // Manual entry modal (Household ONLY)
-  const [showManualModal, setShowManualModal] = useState(false);
-  const [manualVendorId, setManualVendorId] = useState('');
-  const [manualQty, setManualQty] = useState('1');
-  const [manualAction, setManualAction] = useState('received');
+  // Unified Add / Edit Entry Modal state
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editorDefaultVendorId, setEditorDefaultVendorId] = useState<string | undefined>(undefined);
+  const [editingEntry, setEditingEntry] = useState<EditableEntry | null>(null);
 
   const fetchVendors = useCallback(async () => {
     try {
       const res = await fetch('/api/household/vendors', { cache: 'no-store' });
       const data = await res.json();
-      if (data.vendors) {
-        setVendors(data.vendors);
-        setManualVendorId((prev) => prev || (data.vendors[0]?.id ?? ''));
-      }
+      if (data.vendors) setVendors(data.vendors);
     } catch (e) {
       console.error(e);
     }
   }, []);
 
   const fetchEntries = useCallback(async (dateStr: string) => {
+    setLoadingEntries(true);
     try {
-      const res = await fetch(`/api/household/entries?date=${dateStr}`, { cache: 'no-store' });
+      const prevDate = shiftISODate(dateStr, -1);
+      const [res, prevRes] = await Promise.all([
+        fetch(`/api/household/entries?date=${dateStr}`, { cache: 'no-store' }),
+        fetch(`/api/household/entries?date=${prevDate}`, { cache: 'no-store' }),
+      ]);
       const data = await res.json();
       if (data.entries) {
         setEntries(data.entries);
@@ -98,8 +103,15 @@ export default function HouseholdHomePage() {
         );
         setTotalToday(sum);
       }
+      const prevData = await prevRes.json();
+      const hasRepeatable = Array.isArray(prevData.entries)
+        ? prevData.entries.some((e: Entry) => e.action === 'received' || e.action === 'given')
+        : false;
+      setCanRepeatYesterday(hasRepeatable);
     } catch (err) {
       console.error(err);
+    } finally {
+      setLoadingEntries(false);
     }
   }, []);
 
@@ -170,16 +182,18 @@ export default function HouseholdHomePage() {
       if (res.ok && data.success) {
         if (decision === 'confirm') {
           playSuccessChime();
-          confetti({ particleCount: 30, spread: 55, origin: { y: 0.8 } });
-          setToastMessage('Vendor delivery confirmed & auto-logged to your household ledger!');
+          setUndoToken(data.entry?.id ? { type: 'id', value: data.entry.id } : null);
+          setToastMessage('Vendor delivery confirmed & logged to your household ledger.');
         } else {
           playWarningChime();
-          setToastMessage('Dispute flag sent to vendor.');
+          setUndoToken(null);
+          setToastMessage('Dispute note sent to vendor.');
         }
         await Promise.all([fetchConfirmations(), fetchEntries(selectedDate), fetchVendors()]);
       }
     } catch (err) {
       console.error(err);
+      setToastMessage('Network error updating confirmation.');
     } finally {
       setConfirmBusyId(null);
     }
@@ -218,15 +232,51 @@ export default function HouseholdHomePage() {
             : `Logged ${quantity} ${vendor.unit} — ${vendor.displayName}`;
         setToastMessage(summaryLabel);
         await Promise.all([fetchEntries(selectedDate), fetchVendors()]);
+      } else {
+        playWarningChime();
+        setToastMessage(data.error || 'Could not log entry.');
       }
     } catch (err) {
       console.error('Quick log error:', err);
+      playWarningChime();
+      setToastMessage('Network error while saving entry.');
     } finally {
       setQuickLogBusyId(null);
     }
   };
 
-  // Single atomic call to /api/household/voice (persists multi-item logs server-side with shared batchId!)
+  const handleRepeatYesterday = async () => {
+    setRepeatBusy(true);
+    try {
+      const sourceDate = shiftISODate(selectedDate, -1);
+      const res = await fetch('/api/household/entries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'repeat_date',
+          sourceDate,
+          entryDate: selectedDate,
+          loggedBy: activeMember.name,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        playSuccessChime();
+        if (data.batchId) setUndoToken({ type: 'batch', value: data.batchId });
+        setToastMessage(`Repeated ${data.count} regular deliver${data.count === 1 ? 'y' : 'ies'} from previous day.`);
+        await Promise.all([fetchEntries(selectedDate), fetchVendors()]);
+      } else {
+        playWarningChime();
+        setToastMessage(data.error || 'Nothing to repeat from previous day.');
+      }
+    } catch (err) {
+      console.error(err);
+      setToastMessage('Network error repeating deliveries.');
+    } finally {
+      setRepeatBusy(false);
+    }
+  };
+
   const handleTranscript = async (transcript: string) => {
     if (!transcript.trim()) return;
     setIsProcessing(true);
@@ -248,7 +298,7 @@ export default function HouseholdHomePage() {
         transcript,
       });
       await refreshOfflineCount();
-      setToastMessage('Saved offline — will auto-sync as soon as internet returns.');
+      setToastMessage('Saved offline — will auto-sync when internet returns.');
       setIsProcessing(false);
       return;
     }
@@ -266,10 +316,10 @@ export default function HouseholdHomePage() {
         if (data.spokenResponseHindi) speakHindi(data.spokenResponseHindi);
         setVoiceAlert({
           type: 'warning',
-          title: 'Hisaab Update Nahi Hua',
-          reason: data.reason || 'Aapki aawaaz mein koi doorstep service samajh nahi aayi.',
+          title: 'Could not update ledger',
+          reason: data.reason || 'No doorstep service was recognized in your command.',
           rawTranscript: transcript,
-          suggestion: data.suggestion || 'Boliye: "Aaj doodh dedh litre liya aur 2 water can aaye" ya "Didi aaj chhutti pe hain".',
+          suggestion: data.suggestion || 'Try: "Aaj doodh dedh litre liya aur 2 water can aaye" or "Didi aaj chhutti pe hain".',
         });
         return;
       }
@@ -278,12 +328,12 @@ export default function HouseholdHomePage() {
         setUndoToken(null);
         if (data.undo) {
           playUndoChime();
-          setToastMessage(`↩️ ${data.message}`);
+          setToastMessage(data.message);
           speakHindi(data.spokenResponseHindi);
           await Promise.all([fetchEntries(selectedDate), fetchVendors()]);
         } else {
           playWarningChime();
-          setToastMessage(`⚠️ ${data.message}`);
+          setToastMessage(data.message);
           speakHindi(data.spokenResponseHindi);
         }
         return;
@@ -298,7 +348,6 @@ export default function HouseholdHomePage() {
 
       if (data.intent === 'add_vendor') {
         playSuccessChime();
-        confetti({ particleCount: 40, spread: 70, origin: { y: 0.8 } });
         speakHindi(data.spokenResponseHindi);
         setAddedVendorNotice(data.savedVendor || data.newVendor);
         await fetchVendors();
@@ -308,8 +357,6 @@ export default function HouseholdHomePage() {
       if (data.intent === 'log_entry') {
         playSuccessChime();
         speakHindi(data.spokenResponseHindi);
-        confetti({ particleCount: 35, spread: 60, origin: { y: 0.85 } });
-
         if (data.batchId) {
           setUndoToken({ type: 'batch', value: data.batchId });
           setToastMessage(data.spokenResponseHindi);
@@ -331,39 +378,47 @@ export default function HouseholdHomePage() {
     }
   };
 
-  const handleManualSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const vendor = vendors.find((v) => v.id === manualVendorId);
-    if (!vendor) return;
-    const numericVal = parseFloat(manualQty) || 0;
-
+  const handleSaveEntry = async (payload: {
+    id?: string;
+    vendorId: string;
+    vendorCategory: string;
+    vendorName: string;
+    entryDate: string;
+    quantity: number;
+    unit: string;
+    action: string;
+    emptyReturned?: number;
+    advanceAmount?: number;
+    notes?: string;
+  }) => {
+    const isEdit = Boolean(payload.id);
     try {
       const res = await fetch('/api/household/entries', {
-        method: 'POST',
+        method: isEdit ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          vendorId: vendor.id,
-          vendorCategory: vendor.category,
-          vendorName: vendor.displayName,
-          quantity: manualAction === 'absent' ? 0 : manualAction === 'advance' ? 1 : numericVal || 1,
-          advanceAmount: manualAction === 'advance' ? numericVal : undefined,
-          unit: manualAction === 'advance' ? 'rupees' : vendor.unit,
-          action: manualAction,
-          entryDate: selectedDate,
+          ...payload,
           loggedBy: activeMember.name,
-          rawTranscript: 'Manual entry',
+          rawTranscript: isEdit ? undefined : 'Manual entry',
         }),
       });
       const data = await res.json();
-      if (data.entry?.id) {
-        setUndoToken({ type: 'id', value: data.entry.id });
-        setToastMessage(`${vendor.displayName} entry save ho gayi!`);
+      if (!res.ok) {
+        return { ok: false, error: data.error || 'Could not save entry.' };
       }
+
       playSuccessChime();
-      setShowManualModal(false);
+      if (isEdit) {
+        setUndoToken(null);
+        setToastMessage(`Updated ${payload.vendorName} entry.`);
+      } else if (data.entry?.id) {
+        setUndoToken({ type: 'id', value: data.entry.id });
+        setToastMessage(`Saved ${payload.vendorName} entry.`);
+      }
       await Promise.all([fetchEntries(selectedDate), fetchVendors()]);
-    } catch (err) {
-      console.error(err);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Network error while saving entry.' };
     }
   };
 
@@ -376,7 +431,7 @@ export default function HouseholdHomePage() {
           : `id=${encodeURIComponent(undoToken.value)}`;
       await fetch(`/api/household/entries?${qs}`, { method: 'DELETE' });
       setUndoToken(null);
-      setToastMessage(null);
+      setToastMessage('Entry undone.');
       playUndoChime();
       speakHindi('Entry wapas le li gayi');
       await Promise.all([fetchEntries(selectedDate), fetchVendors()]);
@@ -387,9 +442,13 @@ export default function HouseholdHomePage() {
 
   const handleDeleteEntry = async (id: string) => {
     try {
-      await fetch(`/api/household/entries?id=${id}`, { method: 'DELETE' });
-      speakHindi('Entry hata di gayi');
-      await Promise.all([fetchEntries(selectedDate), fetchVendors()]);
+      const res = await fetch(`/api/household/entries?id=${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        playUndoChime();
+        setUndoToken(null);
+        setToastMessage('Entry deleted.');
+        await Promise.all([fetchEntries(selectedDate), fetchVendors()]);
+      }
     } catch (err) {
       console.error(err);
     }
@@ -425,9 +484,11 @@ export default function HouseholdHomePage() {
         }}
         onManualOpen={() => {
           setVoiceAlert(null);
-          setShowManualModal(true);
+          setEditingEntry(null);
+          setEditorDefaultVendorId(undefined);
+          setEditorOpen(true);
         }}
-        manualLabel="Manual Entry Add Karein"
+        manualLabel="Add Entry Manually"
       />
 
       <HouseholdDashboard
@@ -438,6 +499,9 @@ export default function HouseholdHomePage() {
         confirmations={confirmations}
         confirmBusyId={confirmBusyId}
         quickLogBusyId={quickLogBusyId}
+        loadingEntries={loadingEntries}
+        canRepeatYesterday={canRepeatYesterday}
+        repeatBusy={repeatBusy}
         totalToday={totalToday}
         selectedDate={selectedDate}
         isProcessing={isProcessing}
@@ -446,88 +510,35 @@ export default function HouseholdHomePage() {
         onTranscript={handleTranscript}
         onSelectDate={setSelectedDate}
         onQuickLog={handleQuickLog}
+        onRepeatYesterday={handleRepeatYesterday}
+        onEditEntry={(entry) => {
+          setEditingEntry(entry);
+          setEditorDefaultVendorId(entry.vendorId);
+          setEditorOpen(true);
+        }}
         onDeleteEntry={handleDeleteEntry}
         onConfirmDecision={handleConfirmDecision}
         onOpenManualModal={(preselectVendorId) => {
-          if (preselectVendorId) setManualVendorId(preselectVendorId);
-          setShowManualModal(true);
+          setEditingEntry(null);
+          setEditorDefaultVendorId(preselectVendorId);
+          setEditorOpen(true);
         }}
         onOpenOnboarding={() => router.push('/household/settings')}
       />
 
-      {/* Household Manual Entry Modal */}
-      {showManualModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-sm font-bold text-slate-900">Manual Entry Add Karein</h3>
-              <button onClick={() => setShowManualModal(false)} className="text-slate-400 hover:text-slate-700">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleManualSubmit} className="space-y-3">
-              <div>
-                <label className="text-xs font-semibold text-slate-500 block mb-1">Vendor Chunein</label>
-                <select
-                  value={manualVendorId}
-                  onChange={(e) => setManualVendorId(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800"
-                >
-                  {vendors.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.icon} {v.displayName} (₹{v.unitRate}/{v.unit})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-xs font-semibold text-slate-500 block mb-1">
-                    {manualAction === 'advance' ? 'Advance Amount (₹)' : 'Quantity'}
-                  </label>
-                  <input
-                    type="number"
-                    step={manualAction === 'advance' ? '10' : '0.25'}
-                    min="0"
-                    disabled={manualAction === 'absent'}
-                    value={manualAction === 'absent' ? '0' : manualQty}
-                    onChange={(e) => setManualQty(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 disabled:opacity-50"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-slate-500 block mb-1">Action</label>
-                  <select
-                    value={manualAction}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      setManualAction(next);
-                      if (next === 'advance' && parseFloat(manualQty) < 10) setManualQty('500');
-                      if (next !== 'advance' && parseFloat(manualQty) >= 50) setManualQty('1');
-                    }}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800"
-                  >
-                    <option value="received">Liya / Delivered</option>
-                    <option value="absent">Chhutti / Absent</option>
-                    <option value="given">Diya (Press)</option>
-                    <option value="advance">Cash Advance</option>
-                  </select>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full mt-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold py-2.5 rounded-xl text-xs shadow-md transition-all"
-              >
-                Hisaab Save Karein ({activeMember.name})
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+      <EntryEditorModal
+        isOpen={editorOpen}
+        vendors={vendors}
+        defaultDate={selectedDate}
+        defaultVendorId={editorDefaultVendorId}
+        initialEntry={editingEntry}
+        activeMemberName={activeMember.name}
+        onClose={() => {
+          setEditorOpen(false);
+          setEditingEntry(null);
+        }}
+        onSave={handleSaveEntry}
+      />
 
       {toastMessage && (
         <UndoToast

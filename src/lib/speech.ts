@@ -1,12 +1,20 @@
 /**
- * Browser Web Speech API SpeechRecognition wrapper with Hindi and Indian English support.
- * Free, client-side, zero latency, zero API keys required.
+ * Browser Web Speech API SpeechRecognition wrapper with Hindi, Gujarati, Marathi, and English support.
+ *
+ * Production hardening:
+ *  - Accumulates full transcript across natural pauses (never drops earlier clauses)
+ *  - Fires `onEnd` cleanly so UI never gets stuck in "Listening" state on silence
+ *  - Distinguishes normal stop/aborted/no-speech from permission/hardware errors
  */
 
-// Web Speech API interface definitions for TypeScript
 export interface SpeechRecognitionEvent extends Event {
   results: SpeechRecognitionResultList;
   resultIndex: number;
+}
+
+export interface SpeechRecognitionErrorEvent extends Event {
+  error: string;
+  message?: string;
 }
 
 export interface SpeechRecognitionResultList {
@@ -35,7 +43,7 @@ export interface ISpeechRecognition extends EventTarget {
   stop(): void;
   abort(): void;
   onresult: ((this: ISpeechRecognition, ev: SpeechRecognitionEvent) => void) | null;
-  onerror: ((this: ISpeechRecognition, ev: Event) => void) | null;
+  onerror: ((this: ISpeechRecognition, ev: SpeechRecognitionErrorEvent) => void) | null;
   onend: ((this: ISpeechRecognition, ev: Event) => void) | null;
   onstart: ((this: ISpeechRecognition, ev: Event) => void) | null;
 }
@@ -55,8 +63,12 @@ export function isSpeechRecognitionSupported(): boolean {
 export class SpeechRecorder {
   private recognition: ISpeechRecognition | null = null;
   private isListening = false;
+  private manualStop = false;
+  private lastTranscript = '';
+  private deliveredFinal = false;
   private onTranscriptUpdate?: (transcript: string, isFinal: boolean) => void;
   private onError?: (err: string) => void;
+  private onSessionEnd?: (finalTranscript: string) => void;
 
   constructor(lang: string = 'hi-IN') {
     if (typeof window === 'undefined') return;
@@ -68,29 +80,56 @@ export class SpeechRecorder {
       this.recognition.lang = lang;
 
       this.recognition.onresult = (event: SpeechRecognitionEvent) => {
-        let interim = '';
-        let final = '';
+        let finalText = '';
+        let interimText = '';
 
-        for (let i = event.resultIndex; i < event.results.length; ++i) {
+        for (let i = 0; i < event.results.length; ++i) {
+          const piece = event.results[i][0]?.transcript || '';
           if (event.results[i].isFinal) {
-            final += event.results[i][0].transcript;
+            finalText += piece;
           } else {
-            interim += event.results[i][0].transcript;
+            interimText += piece;
           }
         }
 
-        const full = final || interim;
-        this.onTranscriptUpdate?.(full, Boolean(final));
+        const combined = (finalText + ' ' + interimText).replace(/\s+/g, ' ').trim();
+        this.lastTranscript = combined;
+
+        const allFinal =
+          event.results.length > 0 &&
+          Array.from({ length: event.results.length }).every((_, idx) => event.results[idx].isFinal);
+
+        if (allFinal && finalText.trim()) {
+          this.deliveredFinal = true;
+          this.onTranscriptUpdate?.(finalText.trim(), true);
+        } else if (combined) {
+          this.onTranscriptUpdate?.(combined, false);
+        }
       };
 
-      this.recognition.onerror = (e) => {
-        console.warn('Speech recognition error:', e);
+      this.recognition.onerror = (e: SpeechRecognitionErrorEvent) => {
         this.isListening = false;
-        this.onError?.('Microphone error or permission denied');
+        const code = e?.error || 'unknown';
+        if (code === 'aborted' && this.manualStop) {
+          return;
+        }
+        if (code === 'no-speech') {
+          this.onError?.('No voice detected. Tap the mic and speak clearly, or type below.');
+        } else if (code === 'not-allowed' || code === 'service-not-allowed') {
+          this.onError?.('Microphone permission blocked. Allow mic access in browser settings or type below.');
+        } else if (code === 'audio-capture') {
+          this.onError?.('No microphone found. Check your mic or type your command below.');
+        } else if (code === 'network') {
+          this.onError?.('Speech service needs internet. Type your command below to queue offline.');
+        } else {
+          this.onError?.('Could not capture voice. Please try again or type below.');
+        }
       };
 
       this.recognition.onend = () => {
         this.isListening = false;
+        const leftover = this.deliveredFinal ? '' : this.lastTranscript.trim();
+        this.onSessionEnd?.(leftover);
       };
     }
   }
@@ -103,32 +142,39 @@ export class SpeechRecorder {
 
   public start(
     onTranscript: (transcript: string, isFinal: boolean) => void,
-    onError?: (err: string) => void
+    onError?: (err: string) => void,
+    onEnd?: (fallbackTranscript: string) => void
   ) {
     if (!this.recognition) {
-      onError?.('Speech Recognition is not supported in this browser. Please use Google Chrome or Edge.');
+      onError?.('Speech Recognition is not supported in this browser. Use Chrome/Edge or type below.');
       return;
     }
 
     if (this.isListening) return;
 
+    this.manualStop = false;
+    this.lastTranscript = '';
+    this.deliveredFinal = false;
     this.onTranscriptUpdate = onTranscript;
     this.onError = onError;
+    this.onSessionEnd = onEnd;
+
     try {
       this.recognition.start();
       this.isListening = true;
-    } catch (e) {
-      console.error('Failed to start speech recognition:', e);
-      onError?.('Microphone is already active or blocked.');
+    } catch {
+      this.isListening = false;
+      onError?.('Microphone is busy. Please wait a second and tap again.');
     }
   }
 
   public stop() {
     if (this.recognition && this.isListening) {
+      this.manualStop = true;
       try {
         this.recognition.stop();
-      } catch (e) {
-        console.warn(e);
+      } catch {
+        // ignore
       }
       this.isListening = false;
     }

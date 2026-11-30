@@ -196,7 +196,15 @@ export default function MicButton({
         },
         (err) => {
           setIsListening(false);
+          setInterimTranscript('');
           setErrorMsg(err);
+        },
+        (fallbackTranscript) => {
+          setIsListening(false);
+          setInterimTranscript('');
+          if (fallbackTranscript) {
+            onTranscriptComplete(fallbackTranscript);
+          }
         }
       );
     }

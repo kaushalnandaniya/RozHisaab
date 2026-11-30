@@ -190,6 +190,63 @@ async function runLiveApiChecks(baseUrl: string) {
     const waterRestored = (await json('/api/household/vendors')).data.vendors.find((v: any) => v.id === initWater.id);
     assert(waterRestored.jarDepositBalance === startJars, 'Household batch undo restores exact jarDepositBalance');
 
+    // 3.2b Transactional Entry Edit (`PUT /api/household/entries`) + Jar Delta Reconciliation + Repeat Day
+    const createdWaterRes = await json('/api/household/entries', {
+      method: 'POST',
+      body: JSON.stringify({
+        vendorId: initWater.id,
+        quantity: 2,
+        action: 'received',
+        entryDate: '2026-10-10',
+      }),
+    });
+    const editEntryId = createdWaterRes.data.entry?.id;
+    assert(Boolean(editEntryId), 'POST /api/household/entries creates water entry for edit test');
+
+    if (editEntryId) {
+      const editedRes = await json('/api/household/entries', {
+        method: 'PUT',
+        body: JSON.stringify({
+          id: editEntryId,
+          quantity: 3,
+          emptyReturned: 1,
+          action: 'received',
+          notes: 'Edited for guests',
+        }),
+      });
+      const editedMeta = editedRes.data.entry?.metadata ? JSON.parse(editedRes.data.entry.metadata) : {};
+      const jarsAfterEdit = (await json('/api/household/vendors')).data.vendors.find((v: any) => v.id === initWater.id)?.jarDepositBalance;
+      assert(
+        editedRes.status === 200 &&
+          editedRes.data.entry?.quantity === 3 &&
+          editedRes.data.entry?.amountCalculated === 3 * initWater.unitRate &&
+          editedMeta.emptyReturned === 1 &&
+          editedMeta.notes === 'Edited for guests' &&
+          jarsAfterEdit === startJars + 2,
+        'PUT /api/household/entries updates qty, amount, metadata & reconciles exact jarDepositBalance delta'
+      );
+
+      // Repeat previous day (`2026-10-10` -> `2026-10-11`) atomically with shared batchId + batch undo
+      const repRes = await json('/api/household/entries', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: 'repeat_date',
+          sourceDate: '2026-10-10',
+          entryDate: '2026-10-11',
+        }),
+      });
+      assert(
+        repRes.status === 200 && repRes.data.count === 1 && Boolean(repRes.data.batchId),
+        'POST /api/household/entries (repeat_date) copies previous day deliveries with shared batchId'
+      );
+      if (repRes.data.batchId) {
+        await json(`/api/household/entries?batchId=${encodeURIComponent(repRes.data.batchId)}`, { method: 'DELETE' });
+      }
+      await json(`/api/household/entries?id=${editEntryId}`, { method: 'DELETE' });
+      const jarsBack = (await json('/api/household/vendors')).data.vendors.find((v: any) => v.id === initWater.id)?.jarDepositBalance;
+      assert(jarsBack === startJars, 'Deleting edited & repeated water entries restores exact startJars');
+    }
+
     // 3.3 Household settlement payment recording
     const hhPay = await json('/api/household/settle', {
       method: 'POST',
@@ -318,6 +375,41 @@ async function runLiveApiChecks(baseUrl: string) {
       bulkUndo.data.undo === true && bulkUndo.data.undoneCount === 2,
       'Vendor voice undo atomically rolls back entire bulk-deliver batch',
       bulkUndo.data
+    );
+
+    // 3.7b Vendor quick delivery undo (`deleteDeliveryId`) & Clear Day (`clearDate: true`)
+    const qDel = await json('/api/vendor/customers', {
+      method: 'PUT',
+      body: JSON.stringify({
+        customerId: createdCustId,
+        deliveryDate: '2026-10-18',
+        quantity: 1.5,
+        action: 'received',
+        mode: 'set',
+      }),
+    });
+    assert(qDel.status === 200 && Boolean(qDel.data.deliveryId), 'Quick delivery returns deliveryId for instant 1-tap Undo');
+    const qUndo = await json('/api/vendor/customers', {
+      method: 'PUT',
+      body: JSON.stringify({ customerId: createdCustId, deleteDeliveryId: qDel.data.deliveryId }),
+    });
+    assert(
+      qUndo.status === 200 && !qUndo.data.customer.deliveries.some((d: any) => d.deliveryDate === '2026-10-18'),
+      'PUT /api/vendor/customers (deleteDeliveryId) removes quick delivery cleanly'
+    );
+    await json('/api/vendor/customers', {
+      method: 'PUT',
+      body: JSON.stringify({ customerId: createdCustId, deliveryDate: '2026-10-18', quantity: 2, action: 'received', mode: 'set' }),
+    });
+    const qClear = await json('/api/vendor/customers', {
+      method: 'PUT',
+      body: JSON.stringify({ customerId: createdCustId, deliveryDate: '2026-10-18', clearDate: true }),
+    });
+    assert(
+      qClear.status === 200 &&
+        qClear.data.cleared === true &&
+        !qClear.data.customer.deliveries.some((d: any) => d.deliveryDate === '2026-10-18'),
+      'PUT /api/vendor/customers (clearDate) unmarks flat back to Remaining cleanly'
     );
 
     // 3.8 2-Sided Linked Delivery Confirmation & Dispute Flow

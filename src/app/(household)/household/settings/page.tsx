@@ -33,6 +33,7 @@ export default function HouseholdSettingsPage() {
 
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [savedId, setSavedId] = useState<string | null>(null);
+  const [confirmDeleteVendorId, setConfirmDeleteVendorId] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
 
   const [newMemberName, setNewMemberName] = useState('');
@@ -140,9 +141,9 @@ export default function HouseholdSettingsPage() {
   };
 
   const handleDeleteVendor = async (v: Vendor) => {
-    if (!confirm(`Kya aap "${v.displayName}" ko apni vendor list se hatana chahte hain?`)) return;
     await fetch(`/api/household/vendors?id=${v.id}`, { method: 'DELETE' });
     playSuccessChime();
+    setConfirmDeleteVendorId(null);
     await fetchVendors();
   };
 
@@ -363,13 +364,33 @@ export default function HouseholdSettingsPage() {
                     {savedId === v.id ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5 text-blue-600" />}
                     <span>{savedId === v.id ? 'Saved' : 'Save'}</span>
                   </button>
-                  <button
-                    onClick={() => handleDeleteVendor(v)}
-                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all"
-                    title="Delete vendor"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {confirmDeleteVendorId === v.id ? (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteVendor(v)}
+                        className="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white"
+                      >
+                        Remove
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteVendorId(null)}
+                        className="text-[11px] font-bold px-2 py-1.5 rounded-xl bg-slate-100 text-slate-600"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteVendorId(v.id)}
+                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all"
+                      title="Delete vendor"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
 

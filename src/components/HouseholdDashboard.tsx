@@ -16,7 +16,9 @@ import {
   AlertTriangle,
   CheckCircle2,
   Zap,
-  Calendar
+  Calendar,
+  Pencil,
+  CopyCheck
 } from 'lucide-react';
 import { formatDayLabel, shiftISODate, todayISO } from '@/lib/dates';
 import { formatQty } from '@/lib/persona';
@@ -24,6 +26,7 @@ import { formatQty } from '@/lib/persona';
 interface Entry {
   id: string;
   vendorId: string;
+  entryDate: string;
   quantity: number;
   unit: string;
   action: string;
@@ -82,6 +85,9 @@ interface HouseholdDashboardProps {
   confirmations?: VendorConfirmationItem[];
   confirmBusyId?: string | null;
   quickLogBusyId?: string | null;
+  loadingEntries?: boolean;
+  canRepeatYesterday?: boolean;
+  repeatBusy?: boolean;
   totalToday: number;
   selectedDate: string;
   isProcessing: boolean;
@@ -90,6 +96,8 @@ interface HouseholdDashboardProps {
   onTranscript: (text: string) => void;
   onSelectDate: (isoDate: string) => void;
   onQuickLog?: (payload: HouseholdQuickLogPayload) => Promise<void>;
+  onRepeatYesterday?: () => Promise<void>;
+  onEditEntry?: (entry: Entry) => void;
   onDeleteEntry: (id: string) => void;
   onConfirmDecision?: (deliveryId: string, decision: 'confirm' | 'dispute', disputeNote?: string) => Promise<void>;
   onOpenManualModal: (preselectVendorId?: string) => void;
@@ -104,6 +112,9 @@ export default function HouseholdDashboard({
   confirmations = [],
   confirmBusyId = null,
   quickLogBusyId = null,
+  loadingEntries = false,
+  canRepeatYesterday = false,
+  repeatBusy = false,
   totalToday,
   selectedDate,
   isProcessing,
@@ -112,6 +123,8 @@ export default function HouseholdDashboard({
   onTranscript,
   onSelectDate,
   onQuickLog,
+  onRepeatYesterday,
+  onEditEntry,
   onDeleteEntry,
   onConfirmDecision,
   onOpenManualModal,
@@ -564,31 +577,73 @@ export default function HouseholdDashboard({
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => onOpenManualModal()}
-                className="text-xs font-bold text-blue-700 hover:text-white bg-blue-50 hover:bg-blue-600 border border-blue-200 hover:border-blue-600 px-3 py-1.5 rounded-xl flex items-center gap-1 transition-all"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Entry</span>
-              </button>
+              <div className="flex items-center gap-2">
+                {entries.length === 0 && canRepeatYesterday && onRepeatYesterday && (
+                  <button
+                    type="button"
+                    disabled={repeatBusy}
+                    onClick={() => onRepeatYesterday()}
+                    className="text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3 py-1.5 rounded-xl flex items-center gap-1.5 transition-all disabled:opacity-50"
+                  >
+                    <CopyCheck className="w-3.5 h-3.5" />
+                    <span>{repeatBusy ? 'Copying...' : 'Repeat Previous Day'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onOpenManualModal()}
+                  className="text-xs font-bold text-blue-700 hover:text-white bg-blue-50 hover:bg-blue-600 border border-blue-200 hover:border-blue-600 px-3 py-1.5 rounded-xl flex items-center gap-1 transition-all"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Entry</span>
+                </button>
+              </div>
             </div>
 
-            {entries.length === 0 ? (
-              <div className="py-12 px-4 text-center space-y-2">
+            {loadingEntries ? (
+              <div className="space-y-3 py-2" aria-label="Loading entries">
+                {[1, 2, 3].map((n) => (
+                  <div key={n} className="flex items-center justify-between gap-3 py-2 animate-pulse">
+                    <div className="flex items-center gap-3 flex-1">
+                      <div className="w-11 h-11 rounded-2xl bg-slate-100" />
+                      <div className="space-y-2 flex-1 max-w-[200px]">
+                        <div className="h-3.5 bg-slate-100 rounded-lg w-3/4" />
+                        <div className="h-3 bg-slate-100 rounded-lg w-1/2" />
+                      </div>
+                    </div>
+                    <div className="h-4 w-12 bg-slate-100 rounded-lg" />
+                  </div>
+                ))}
+              </div>
+            ) : entries.length === 0 ? (
+              <div className="py-10 px-4 text-center space-y-3">
                 <div className="text-3xl">🥛 💧 👔</div>
                 <p className="text-sm font-bold text-slate-800">No deliveries logged for {dateHeading.toLowerCase()}</p>
                 <p className="text-xs text-slate-500 max-w-xs mx-auto">
-                  Tap a quick button on the left, speak into the mic, or press <strong>Add Entry</strong> to record today&apos;s milk, water, or maid attendance.
+                  Tap a quick button on the left, speak or type a sentence, or repeat yesterday&apos;s usual deliveries in 1 tap.
                 </p>
+                {canRepeatYesterday && onRepeatYesterday && (
+                  <button
+                    type="button"
+                    disabled={repeatBusy}
+                    onClick={() => onRepeatYesterday()}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-all active:scale-95 disabled:opacity-50"
+                  >
+                    <CopyCheck className="w-4 h-4" />
+                    <span>{repeatBusy ? 'Copying...' : 'Repeat Previous Day\'s Deliveries'}</span>
+                  </button>
+                )}
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
                 {entries.map((entry) => {
                   let emptyReturned = 0;
+                  let entryNote = '';
                   if (entry.metadata) {
                     try {
-                      emptyReturned = Number(JSON.parse(entry.metadata).emptyReturned) || 0;
+                      const parsed = JSON.parse(entry.metadata);
+                      emptyReturned = Number(parsed.emptyReturned) || 0;
+                      entryNote = typeof parsed.notes === 'string' ? parsed.notes : '';
                     } catch {
                       emptyReturned = 0;
                     }
@@ -624,7 +679,7 @@ export default function HouseholdDashboard({
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500">
+                          <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500 flex-wrap">
                             <span className="font-semibold text-slate-700">{detailText}</span>
                             <span>•</span>
                             <span className="inline-flex items-center gap-1 text-slate-400">
@@ -635,18 +690,34 @@ export default function HouseholdDashboard({
                               })}
                             </span>
                           </div>
+                          {entryNote && (
+                            <p className="text-[11px] text-slate-500 mt-0.5 truncate max-w-sm">
+                              {entryNote}
+                            </p>
+                          )}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2.5 flex-shrink-0">
+                      <div className="flex items-center gap-1.5 flex-shrink-0">
                         {entry.action === 'advance' ? (
-                          <span className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg tabular-nums">
+                          <span className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg tabular-nums mr-1">
                             -₹{entry.amountCalculated.toFixed(0)}
                           </span>
                         ) : (
-                          <span className="text-sm font-extrabold text-slate-900 tabular-nums">
+                          <span className="text-sm font-extrabold text-slate-900 tabular-nums mr-1">
                             ₹{entry.amountCalculated.toFixed(0)}
                           </span>
+                        )}
+                        {onEditEntry && (
+                          <button
+                            type="button"
+                            onClick={() => onEditEntry(entry)}
+                            className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-colors"
+                            title="Edit entry"
+                            aria-label="Edit entry"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
                         )}
                         <button
                           type="button"

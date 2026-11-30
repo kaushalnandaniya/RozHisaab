@@ -15,10 +15,11 @@ import {
   Trash2,
   Wallet
 } from 'lucide-react';
-import { playSuccessChime } from '@/lib/chime';
+import { playSuccessChime, playUndoChime } from '@/lib/chime';
 import { formatMonthLabel, monthOf, shiftMonth } from '@/lib/dates';
 import { formatQty } from '@/lib/persona';
 import UpiQrCard from '@/components/UpiQrCard';
+import UndoToast from '@/components/UndoToast';
 
 interface CustomerDelivery {
   id: string;
@@ -61,6 +62,8 @@ export default function VendorInvoicesPage() {
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState<'upi' | 'cash' | 'bank'>('upi');
   const [payNote, setPayNote] = useState('');
+  const [savingPayment, setSavingPayment] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const monthLabel = formatMonthLabel(activeMonth);
 
@@ -112,39 +115,60 @@ export default function VendorInvoicesPage() {
   };
 
   const handleMarkFullyPaid = async (customerId: string) => {
-    await fetch('/api/vendor/customers', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ customerId, clearBalance: true, paymentMethod: payMethod }),
-    });
-    playSuccessChime();
-    await fetchCustomers();
+    if (savingPayment) return;
+    setSavingPayment(true);
+    try {
+      const res = await fetch('/api/vendor/customers', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ customerId, clearBalance: true, paymentMethod: payMethod }),
+      });
+      if (res.ok) {
+        playSuccessChime();
+        setToastMsg('Full balance marked as paid.');
+        await fetchCustomers();
+      }
+    } finally {
+      setSavingPayment(false);
+    }
   };
 
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentCustomer) return;
+    if (!currentCustomer || savingPayment) return;
     const amt = parseFloat(payAmount);
     if (!Number.isFinite(amt) || amt <= 0) return;
 
-    await fetch('/api/vendor/payments', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        customerId: currentCustomer.id,
-        amount: amt,
-        method: payMethod,
-        note: payNote.trim() || undefined,
-      }),
-    });
-    playSuccessChime();
-    setPayNote('');
-    await fetchCustomers();
+    setSavingPayment(true);
+    try {
+      const res = await fetch('/api/vendor/payments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerId: currentCustomer.id,
+          amount: amt,
+          method: payMethod,
+          note: payNote.trim() || undefined,
+        }),
+      });
+      if (res.ok) {
+        playSuccessChime();
+        setPayNote('');
+        setToastMsg(`Recorded ₹${amt.toFixed(0)} (${payMethod.toUpperCase()}) payment.`);
+        await fetchCustomers();
+      }
+    } finally {
+      setSavingPayment(false);
+    }
   };
 
   const handleDeletePayment = async (paymentId: string) => {
-    await fetch(`/api/vendor/payments?id=${paymentId}`, { method: 'DELETE' });
-    await fetchCustomers();
+    const res = await fetch(`/api/vendor/payments?id=${paymentId}`, { method: 'DELETE' });
+    if (res.ok) {
+      playUndoChime();
+      setToastMsg('Payment reversed.');
+      await fetchCustomers();
+    }
   };
 
   const getCustomerInvoiceText = (c: Customer) => {
@@ -315,11 +339,11 @@ export default function VendorInvoicesPage() {
 
                   <button
                     onClick={() => handleMarkFullyPaid(currentCustomer.id)}
-                    disabled={currentCustomer.pendingBalance <= 0}
+                    disabled={savingPayment || currentCustomer.pendingBalance <= 0}
                     className="bg-blue-600 hover:bg-blue-700 disabled:bg-emerald-100 disabled:text-emerald-700 active:scale-95 text-white font-bold py-3.5 px-5 rounded-2xl flex items-center justify-center gap-2 text-sm shadow-md shadow-blue-600/20 transition-all"
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>{currentCustomer.pendingBalance <= 0 ? 'Cleared / Paid' : 'Mark Full Paid'}</span>
+                    <span>{currentCustomer.pendingBalance <= 0 ? 'Cleared / Paid' : savingPayment ? 'Updating...' : 'Mark Full Paid'}</span>
                   </button>
 
                   <button
@@ -391,9 +415,10 @@ export default function VendorInvoicesPage() {
                   />
                   <button
                     type="submit"
-                    className="bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold py-2.5 px-4 rounded-xl shadow-xs transition-all"
+                    disabled={savingPayment}
+                    className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 active:scale-95 text-white font-bold py-2.5 px-4 rounded-xl shadow-xs transition-all"
                   >
-                    Save Payment
+                    {savingPayment ? 'Saving...' : 'Save Payment'}
                   </button>
                 </form>
 
@@ -432,6 +457,10 @@ export default function VendorInvoicesPage() {
           )}
         </div>
       </div>
+
+      {toastMsg && (
+        <UndoToast message={toastMsg} onDismiss={() => setToastMsg(null)} durationSeconds={4} />
+      )}
     </div>
   );
 }

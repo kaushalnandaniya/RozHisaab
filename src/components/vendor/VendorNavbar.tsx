@@ -14,9 +14,12 @@ import {
   LogIn,
   LogOut,
   ChevronDown,
-  Check
+  Check,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
 import { playSuccessChime } from '@/lib/chime';
+import { isAudioMuted, setAudioMuted, subscribeAudioPref } from '@/lib/audio-prefs';
 import { useVendor } from './VendorContext';
 
 const VENDOR_NAV = [
@@ -30,7 +33,19 @@ export default function VendorNavbar() {
   const pathname = usePathname();
   const { account, business, routes, activeRoute, trade, switchRoute, switchToHousehold, logout } = useVendor();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [muted, setMuted] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setMuted(isAudioMuted());
+    return subscribeAudioPref(setMuted);
+  }, []);
+
+  const toggleMute = () => {
+    const next = !muted;
+    setAudioMuted(next);
+    setMuted(next);
+  };
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -84,8 +99,22 @@ export default function VendorNavbar() {
             })}
           </nav>
 
-          {/* Right: Persona Switcher + Route/Account Menu */}
-          <div className="flex items-center gap-2.5 flex-shrink-0">
+          {/* Right: Audio Mute + Persona Switcher + Route/Account Menu */}
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <button
+              type="button"
+              onClick={toggleMute}
+              className={`p-2 rounded-xl border transition-colors ${
+                muted
+                  ? 'bg-slate-100 border-slate-200 text-slate-400 hover:text-slate-700'
+                  : 'bg-white border-slate-200 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50/60'
+              }`}
+              title={muted ? 'Sound & voice replies muted (click to unmute)' : 'Mute sound & voice replies'}
+              aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+            >
+              {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+
             <div className="flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/80 text-xs font-bold">
               <button
                 onClick={() => {
@@ -195,14 +224,24 @@ export default function VendorNavbar() {
           <span className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white shadow-2xs">Vyapari</span>
         </div>
 
-        <button
-          onClick={() => setMenuOpen((o) => !o)}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 max-w-[180px]"
-        >
-          <MapPin className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
-          <span className="truncate">{activeRoute.name}</span>
-          <ChevronDown className="w-3.5 h-3.5 flex-shrink-0" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={toggleMute}
+            className="p-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-600"
+            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+          >
+            {muted ? <VolumeX className="w-4 h-4 text-slate-400" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+          <button
+            onClick={() => setMenuOpen((o) => !o)}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 max-w-[160px]"
+          >
+            <MapPin className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+            <span className="truncate">{activeRoute.name}</span>
+            <ChevronDown className="w-3.5 h-3.5 flex-shrink-0" />
+          </button>
+        </div>
       </header>
 
       {/* Mobile Route & Account Drawer */}

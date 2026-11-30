@@ -15,9 +15,12 @@ import {
   ChevronDown,
   LogIn,
   LogOut,
-  Users
+  Users,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
 import { playSuccessChime } from '@/lib/chime';
+import { isAudioMuted, setAudioMuted, subscribeAudioPref } from '@/lib/audio-prefs';
 import { useHousehold } from './HouseholdContext';
 
 const HOUSEHOLD_NAV = [
@@ -32,7 +35,19 @@ export default function HouseholdNavbar() {
   const { account, household, members, activeMember, switchMember, switchToVendor, logout } = useHousehold();
   const [copied, setCopied] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [muted, setMuted] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setMuted(isAudioMuted());
+    return subscribeAudioPref(setMuted);
+  }, []);
+
+  const toggleMute = () => {
+    const next = !muted;
+    setAudioMuted(next);
+    setMuted(next);
+  };
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -100,8 +115,22 @@ export default function HouseholdNavbar() {
             })}
           </nav>
 
-          {/* Right: Persona Switcher + Unified Profile Menu */}
-          <div className="flex items-center gap-2.5 flex-shrink-0">
+          {/* Right: Audio Mute + Persona Switcher + Unified Profile Menu */}
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <button
+              type="button"
+              onClick={toggleMute}
+              className={`p-2 rounded-xl border transition-colors ${
+                muted
+                  ? 'bg-slate-100 border-slate-200 text-slate-400 hover:text-slate-700'
+                  : 'bg-white border-slate-200 text-slate-600 hover:text-blue-700 hover:bg-blue-50/60'
+              }`}
+              title={muted ? 'Sound & voice replies muted (click to unmute)' : 'Mute sound & voice replies'}
+              aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+            >
+              {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+
             <div className="flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/80 text-xs font-bold">
               <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white text-blue-700 shadow-2xs">
                 <Home className="w-3.5 h-3.5" />
@@ -231,7 +260,15 @@ export default function HouseholdNavbar() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={toggleMute}
+            className="p-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-600"
+            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+          >
+            {muted ? <VolumeX className="w-4 h-4 text-slate-400" /> : <Volume2 className="w-4 h-4" />}
+          </button>
           <button
             onClick={() => setMenuOpen((o) => !o)}
             className="flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800"

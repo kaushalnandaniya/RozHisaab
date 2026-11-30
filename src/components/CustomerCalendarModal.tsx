@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   Calendar as CalendarIcon,
@@ -9,10 +9,10 @@ import {
   ExternalLink,
   ChevronLeft,
   ChevronRight,
-  Check
+  Check,
+  Trash2
 } from 'lucide-react';
-import { playSuccessChime } from '@/lib/chime';
-import confetti from 'canvas-confetti';
+import { playSuccessChime, playUndoChime } from '@/lib/chime';
 import {
   daysInMonth,
   firstWeekdayMondayBased,
@@ -62,6 +62,7 @@ interface CustomerCalendarModalProps {
   isOpen: boolean;
   onClose: () => void;
   onUpdateDelivery: (customerId: string, date: string, quantity: number, action: string) => Promise<void>;
+  onClearDelivery?: (customerId: string, date: string) => Promise<void>;
 }
 
 export default function CustomerCalendarModal({
@@ -74,11 +75,21 @@ export default function CustomerCalendarModal({
   isOpen,
   onClose,
   onUpdateDelivery,
+  onClearDelivery,
 }: CustomerCalendarModalProps) {
   const [activeMonth, setActiveMonth] = useState<string>(() => monthOf());
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [customQty, setCustomQty] = useState<string>('');
   const [isUpdating, setIsUpdating] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -159,7 +170,22 @@ export default function CustomerCalendarModal({
       const dateStr = `${activeMonth}-${dayStr}`;
       await onUpdateDelivery(customer.id, dateStr, qty, action);
       playSuccessChime();
-      confetti({ particleCount: 20, spread: 45, origin: { y: 0.75 } });
+      setSelectedDay(null);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  const handleClearDay = async (day: number) => {
+    if (!onClearDelivery) return;
+    setIsUpdating(true);
+    try {
+      const dayStr = String(day).padStart(2, '0');
+      const dateStr = `${activeMonth}-${dayStr}`;
+      await onClearDelivery(customer.id, dateStr);
+      playUndoChime();
       setSelectedDay(null);
     } catch (e) {
       console.error(e);
@@ -448,6 +474,17 @@ export default function CustomerCalendarModal({
                 >
                   Chhutti (Leave)
                 </button>
+                {onClearDelivery && dayMap[selectedDay] && (
+                  <button
+                    type="button"
+                    disabled={isUpdating}
+                    onClick={() => handleClearDay(selectedDay)}
+                    className="px-3 py-2 text-xs font-bold bg-rose-600/80 hover:bg-rose-600 rounded-xl flex items-center gap-1 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Clear</span>
+                  </button>
+                )}
 
                 <form
                   onSubmit={(e) => {

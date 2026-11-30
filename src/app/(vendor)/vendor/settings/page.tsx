@@ -41,6 +41,8 @@ export default function VendorSettingsPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [saved, setSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [confirmDeleteRouteId, setConfirmDeleteRouteId] = useState<string | null>(null);
+  const [confirmDeleteFlatId, setConfirmDeleteFlatId] = useState<string | null>(null);
 
   // Add Flat modal
   const [showAddFlat, setShowAddFlat] = useState(false);
@@ -107,16 +109,16 @@ export default function VendorSettingsPage() {
     setNewRouteInput('');
   };
 
-  const handleDeleteRoute = async (id: string, name: string) => {
-    if (!confirm(`Kya aap route "${name}" aur uske flats ko delete karna chahte hain?`)) return;
+  const handleDeleteRoute = async (id: string) => {
     await updateVendor({ deleteRouteId: id });
     playSuccessChime();
+    setConfirmDeleteRouteId(null);
   };
 
   const handleDeleteFlat = async (id: string) => {
-    if (!confirm('Kya aap is flat ko apne delivery route se hatana chahte hain?')) return;
     await fetch(`/api/vendor/customers?id=${id}`, { method: 'DELETE' });
     playSuccessChime();
+    setConfirmDeleteFlatId(null);
     await fetchCustomers();
   };
 
@@ -299,15 +301,34 @@ export default function VendorSettingsPage() {
                   {r.customerCount ?? 0} flats
                 </span>
               </button>
-              {routes.length > 1 && (
-                <button
-                  onClick={() => handleDeleteRoute(r.id, r.name)}
-                  className={`pr-2.5 ${r.id === activeRoute.id ? 'text-white/70 hover:text-white' : 'text-slate-400 hover:text-rose-600'}`}
-                  title="Delete route"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              )}
+              {routes.length > 1 &&
+                (confirmDeleteRouteId === r.id ? (
+                  <div className="flex items-center gap-1 pr-2">
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteRoute(r.id)}
+                      className="text-[10px] font-bold px-2 py-1 rounded-lg bg-rose-600 text-white"
+                    >
+                      Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteRouteId(null)}
+                      className="text-[10px] font-bold px-1.5 py-1 rounded-lg bg-white/80 text-slate-700"
+                    >
+                      No
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteRouteId(r.id)}
+                    className={`pr-2.5 ${r.id === activeRoute.id ? 'text-white/70 hover:text-white' : 'text-slate-400 hover:text-rose-600'}`}
+                    title="Delete route"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                ))}
             </div>
           ))}
         </div>
@@ -377,13 +398,33 @@ export default function VendorSettingsPage() {
                 <span className="font-black text-emerald-700 bg-emerald-50 border border-emerald-200/60 px-2.5 py-1 rounded-xl">
                   ₹{c.pendingBalance.toFixed(0)} Due
                 </span>
-                <button
-                  onClick={() => handleDeleteFlat(c.id)}
-                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all"
-                  title="Remove from Route"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                {confirmDeleteFlatId === c.id ? (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteFlat(c.id)}
+                      className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-rose-600 text-white"
+                    >
+                      Remove
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteFlatId(null)}
+                      className="text-[11px] font-bold px-2 py-1 rounded-lg bg-slate-200 text-slate-700"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteFlatId(c.id)}
+                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all"
+                    title="Remove from Route"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             </div>
           ))}

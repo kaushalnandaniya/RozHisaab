@@ -10,7 +10,6 @@ import { speakHindi } from '@/lib/tts';
 import { playSuccessChime, playWarningChime, playUndoChime } from '@/lib/chime';
 import { todayISO } from '@/lib/dates';
 import { enqueueVoiceCommand, flushVoiceQueue, getQueuedVoiceCommands } from '@/lib/offline-queue';
-import confetti from 'canvas-confetti';
 import { WifiOff, RefreshCw } from 'lucide-react';
 
 interface CustomerDelivery {
@@ -22,6 +21,8 @@ interface CustomerDelivery {
   action: string;
   amount: number;
   notes?: string;
+  confirmationStatus?: string;
+  disputeNote?: string | null;
 }
 
 interface Customer {
@@ -30,15 +31,21 @@ interface Customer {
   customerName: string;
   phone?: string;
   dailyQuantity: number;
+  linkedHouseholdCode?: string | null;
   pendingBalance: number;
   deliveries?: CustomerDelivery[];
 }
+
+type VendorUndoToken =
+  | { type: 'batch'; value: string }
+  | { type: 'delivery'; customerId: string; deliveryId: string };
 
 export default function VendorHomePage() {
   const router = useRouter();
   const { business, activeRoute } = useVendor();
 
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [loadingCustomers, setLoadingCustomers] = useState(true);
   const [selectedDate, setSelectedDate] = useState<string>(() => todayISO());
   const [isProcessing, setIsProcessing] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -48,12 +55,13 @@ export default function VendorHomePage() {
   const [queryAnswer, setQueryAnswer] = useState<{ title: string; summary: string } | null>(null);
   const [voiceAlert, setVoiceAlert] = useState<VoiceAlert | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [undoBatchId, setUndoBatchId] = useState<string | null>(null);
+  const [undoToken, setUndoToken] = useState<VendorUndoToken | null>(null);
   const [addFlatSignal, setAddFlatSignal] = useState(0);
   const [offlinePendingCount, setOfflinePendingCount] = useState(0);
   const [syncingOffline, setSyncingOffline] = useState(false);
 
-  const fetchCustomers = useCallback(async () => {
+  const fetchCustomers = useCallback(async (showLoader: boolean = false) => {
+    if (showLoader) setLoadingCustomers(true);
     try {
       const qs = activeRoute.id ? `?routeId=${encodeURIComponent(activeRoute.id)}` : '';
       const res = await fetch(`/api/vendor/customers${qs}`, { cache: 'no-store' });
@@ -61,6 +69,8 @@ export default function VendorHomePage() {
       if (data.customers) setCustomers(data.customers);
     } catch (e) {
       console.error(e);
+    } finally {
+      setLoadingCustomers(false);
     }
   }, [activeRoute.id]);
 
@@ -76,8 +86,8 @@ export default function VendorHomePage() {
       await refreshOfflineCount();
       if (synced > 0) {
         playSuccessChime();
-        setToastMessage(`Synced ${synced} offline route voice log${synced === 1 ? '' : 's'}!`);
-        await fetchCustomers();
+        setToastMessage(`Synced ${synced} offline route log${synced === 1 ? '' : 's'}!`);
+        await fetchCustomers(false);
       }
     } finally {
       setSyncingOffline(false);
@@ -89,7 +99,7 @@ export default function VendorHomePage() {
     setAddedCustomerNotice(null);
     setQueryAnswer(null);
     setVoiceAlert(null);
-    fetchCustomers();
+    fetchCustomers(true);
     refreshOfflineCount();
   }, [activeRoute.id, fetchCustomers, refreshOfflineCount]);
 
@@ -105,7 +115,6 @@ export default function VendorHomePage() {
     return () => window.removeEventListener('online', onOnline);
   }, [syncOfflineQueue]);
 
-  // Dedicated /api/vendor/voice endpoint (zero household code paths!)
   const handleTranscript = async (transcript: string) => {
     if (!transcript.trim()) return;
     setIsProcessing(true);
@@ -146,23 +155,24 @@ export default function VendorHomePage() {
         if (data.spokenResponseHindi) speakHindi(data.spokenResponseHindi);
         setVoiceAlert({
           type: 'warning',
-          title: 'Route Hisaab Update Nahi Hua',
-          reason: data.reason || 'Flat number ya customer match nahi hua.',
+          title: 'Route log not updated',
+          reason: data.reason || 'Flat number or customer did not match this route.',
           rawTranscript: transcript,
-          suggestion: data.suggestion || 'Kripya flat number ya customer ka naam saaf boliye (jaise Flat 402 dedh litre).',
+          suggestion: data.suggestion || 'Try saying: "Flat 402 dedh litre, Flat 501 do litre, Flat 104 chhutti".',
         });
         return;
       }
 
       if (data.intent === 'undo_last') {
+        setUndoToken(null);
         if (data.undo) {
           playUndoChime();
-          setToastMessage(`↩️ ${data.message}`);
+          setToastMessage(data.message);
           speakHindi(data.spokenResponseHindi);
-          await fetchCustomers();
+          await fetchCustomers(false);
         } else {
           playWarningChime();
-          setToastMessage(`⚠️ ${data.message}`);
+          setToastMessage(data.message);
           speakHindi(data.spokenResponseHindi);
         }
         return;
@@ -177,32 +187,30 @@ export default function VendorHomePage() {
 
       if (data.intent === 'add_customer') {
         playSuccessChime();
-        confetti({ particleCount: 45, spread: 70, origin: { y: 0.8 } });
         speakHindi(data.spokenResponseHindi);
         setAddedCustomerNotice(data.savedCustomer || data.newCustomer);
-        await fetchCustomers();
+        await fetchCustomers(false);
         return;
       }
 
       if (data.intent === 'vendor_delivery' && data.updatedCustomers) {
         playSuccessChime();
-        confetti({ particleCount: 45, spread: 70, origin: { y: 0.8 } });
         speakHindi(data.spokenResponseHindi);
         setVendorBatchNotice(data.updatedCustomers);
         if (data.batchId) {
-          setUndoBatchId(data.batchId);
+          setUndoToken({ type: 'batch', value: data.batchId });
           setToastMessage(data.spokenResponseHindi);
         }
         if (Array.isArray(data.unmatchedTargets) && data.unmatchedTargets.length > 0) {
           setVoiceAlert({
             type: 'warning',
-            title: 'Kuch Flats Match Nahi Hue',
-            reason: `${data.unmatchedTargets.join(', ')} aapke route (${activeRoute.name}) mein nahi mile.`,
+            title: 'Some flats were not found',
+            reason: `${data.unmatchedTargets.join(', ')} not found on ${activeRoute.name}.`,
             rawTranscript: transcript,
-            suggestion: 'Baaki matched flats update ho gaye hain. Naya flat add karne ke liye "Add Flat" use karein.',
+            suggestion: 'Matched flats were updated. Use "Add Flat" to add missing flats to this route.',
           });
         }
-        await fetchCustomers();
+        await fetchCustomers(false);
       }
     } catch (err) {
       console.error('Vendor voice error:', err);
@@ -236,12 +244,11 @@ export default function VendorHomePage() {
       if (res.ok && data.success) {
         if (data.count > 0) {
           playSuccessChime();
-          confetti({ particleCount: 55, spread: 75, origin: { y: 0.8 } });
           speakHindi(`Route ke ${data.count} flats ki delivery note ho gayi!`);
-          setUndoBatchId(data.batchId || null);
+          setUndoToken(data.batchId ? { type: 'batch', value: data.batchId } : null);
           setToastMessage(data.message);
           setVendorBatchNotice(data.updatedCustomers || null);
-          await fetchCustomers();
+          await fetchCustomers(false);
         } else {
           playWarningChime();
           setToastMessage(data.message || 'All regular flats already logged for this date.');
@@ -249,16 +256,49 @@ export default function VendorHomePage() {
       }
     } catch (err) {
       console.error('Bulk deliver error:', err);
+      setToastMessage('Network error during bulk route delivery.');
     } finally {
       setBulkBusy(false);
     }
   };
 
-  const handleUndoBatch = async () => {
-    setUndoBatchId(null);
+  const handleQuickFeedback = (
+    message: string,
+    undo?: { customerId: string; deliveryId: string }
+  ) => {
+    setToastMessage(message);
+    setUndoToken(undo ? { type: 'delivery', customerId: undo.customerId, deliveryId: undo.deliveryId } : null);
+  };
+
+  const handleUndo = async () => {
+    const token = undoToken;
+    setUndoToken(null);
     setToastMessage(null);
+    if (!token) return;
+
+    if (token.type === 'delivery') {
+      try {
+        await fetch('/api/vendor/customers', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            customerId: token.customerId,
+            deleteDeliveryId: token.deliveryId,
+          }),
+        });
+        playUndoChime();
+        setToastMessage('Delivery undone.');
+        await fetchCustomers(false);
+      } catch (e) {
+        console.error(e);
+      }
+      return;
+    }
+
     await handleTranscript('cancel karo');
   };
+
+  const undoId = undoToken ? (undoToken.type === 'batch' ? undoToken.value : undoToken.deliveryId) : null;
 
   return (
     <>
@@ -292,7 +332,7 @@ export default function VendorHomePage() {
           setVoiceAlert(null);
           setAddFlatSignal((n) => n + 1);
         }}
-        manualLabel="Naya Flat Add Karein"
+        manualLabel="Add New Flat"
       />
 
       <VendorDashboard
@@ -302,6 +342,7 @@ export default function VendorHomePage() {
         merchantUpiPhone={business.upiPhone}
         merchantRate={business.unitRate}
         customers={customers}
+        loadingCustomers={loadingCustomers}
         selectedDate={selectedDate}
         onSelectDate={setSelectedDate}
         isProcessing={isProcessing}
@@ -312,18 +353,19 @@ export default function VendorHomePage() {
         addFlatSignal={addFlatSignal}
         onTranscript={handleTranscript}
         onBulkDeliver={handleBulkDeliver}
-        onRefreshCustomers={fetchCustomers}
+        onQuickFeedback={handleQuickFeedback}
+        onRefreshCustomers={() => fetchCustomers(false)}
         onOpenOnboarding={() => router.push('/vendor/settings')}
       />
 
       {toastMessage && (
         <UndoToast
           message={toastMessage}
-          entryId={undoBatchId}
-          onUndo={undoBatchId ? handleUndoBatch : undefined}
+          entryId={undoId}
+          onUndo={undoId ? handleUndo : undefined}
           onDismiss={() => {
             setToastMessage(null);
-            setUndoBatchId(null);
+            setUndoToken(null);
           }}
           durationSeconds={6}
         />

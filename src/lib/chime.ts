@@ -3,10 +3,12 @@
  * 100% offline, zero audio asset downloads, ultra-low latency.
  */
 
+import { isAudioMuted } from './audio-prefs';
+
 let audioCtx: AudioContext | null = null;
 
 function getAudioContext(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
+  if (typeof window === 'undefined' || isAudioMuted()) return null;
   if (!audioCtx) {
     const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
     if (AudioContextClass) {
