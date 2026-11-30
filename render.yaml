@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: rozhisaab
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/system/status
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: DATABASE_URL
+        value: file:/app/data/dev.db
+      - key: AUTH_SECRET
+        generateValue: true

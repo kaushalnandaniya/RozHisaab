@@ -119,7 +119,13 @@ npm run dev
 
 Open **[http://localhost:3000](http://localhost:3000)** (opens the Demo Workspace directly, or visit `/login` to create an isolated private account).
 
-### Option 3: Cloud Deployment with PostgreSQL (Vercel / Railway / Neon / Supabase)
+### Option 3: One-Click Cloud Deploy on Render (Docker Blueprint)
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/kaushalnandaniya/RozHisaab)
+
+Clicking **Deploy to Render** reads [`render.yaml`](render.yaml), builds the production `Dockerfile` on Render's Free tier (Singapore region), auto-generates `AUTH_SECRET`, seeds the demo workspaces on boot, and exposes a live HTTPS URL (required for browser Web Speech API microphone access).
+
+### Option 4: Cloud Deployment with PostgreSQL (Vercel / Railway / Neon / Supabase)
 
 A production PostgreSQL schema is included at `prisma/schema.postgresql.prisma`:
 
@@ -141,7 +147,7 @@ npm run start
 
 | Variable | Required | Description |
 |---|---|---|
-| `DATABASE_URL` | Yes | SQLite (`file:./dev.db`) or PostgreSQL connection string |
+| `DATABASE_URL` | Optional | Defaults to local SQLite (`file:./prisma/dev.db`); set to PostgreSQL URL for managed cloud DB |
 | `AUTH_SECRET` | Recommended in Prod | Secret key for signing `rozhisaab_session` HMAC-SHA256 cookies |
 | `GEMINI_API_KEY` | Optional | Enables Gemini Flash LLM parsing with offline rule-based fallback |
 | `GROQ_API_KEY` | Optional | Enables Groq Whisper server-side STT at `/api/transcribe` (iOS Safari / Firefox fallback) |
