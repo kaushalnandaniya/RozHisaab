@@ -17,7 +17,28 @@ export default function PwaRegistrar() {
     window.addEventListener('offline', handleOffline);
 
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+      if (process.env.NODE_ENV !== 'production') {
+        // Unregister any old dev Service Workers & purge cached _next chunks so SSR HTML & CSR JS never mismatch
+        navigator.serviceWorker.getRegistrations().then((regs) => {
+          regs.forEach((reg) => {
+            void reg.unregister();
+          });
+        }).catch(() => {});
+        if ('caches' in window) {
+          caches.keys().then((keys) => {
+            keys.forEach((k) => {
+              if (k.startsWith('rozhisaab-')) {
+                void caches.delete(k);
+              }
+            });
+          }).catch(() => {});
+        }
+      } else {
+        navigator.serviceWorker
+          .register('/sw.js')
+          .then((reg) => reg.update().catch(() => {}))
+          .catch(() => {});
+      }
     }
 
     return () => {
