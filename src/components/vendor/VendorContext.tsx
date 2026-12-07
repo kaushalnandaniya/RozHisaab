@@ -45,7 +45,6 @@ interface VendorContextValue {
     deleteRouteId?: string;
   }) => Promise<void>;
   switchRoute: (routeId: string) => Promise<void>;
-  switchToHousehold: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -95,12 +94,6 @@ export function VendorProvider({ children }: { children: React.ReactNode }) {
   }, [applyPayload]);
 
   useEffect(() => {
-    // Sync server session persona when entering /vendor/*
-    fetch('/api/session', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ activePersona: 'vendor' }),
-    }).catch(() => {});
     refreshProfile();
   }, [refreshProfile]);
 
@@ -124,18 +117,6 @@ export function VendorProvider({ children }: { children: React.ReactNode }) {
     [updateVendor]
   );
 
-  const switchToHousehold = useCallback(async () => {
-    try {
-      await fetch('/api/session', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ activePersona: 'household' }),
-      });
-    } finally {
-      router.push('/household');
-    }
-  }, [router]);
-
   const logout = useCallback(async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
     setAccount(null);
@@ -157,7 +138,6 @@ export function VendorProvider({ children }: { children: React.ReactNode }) {
         refreshProfile,
         updateVendor,
         switchRoute,
-        switchToHousehold,
         logout,
       }}
     >

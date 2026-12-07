@@ -9,7 +9,6 @@ import {
   Receipt,
   Settings,
   Store,
-  Home,
   MapPin,
   LogIn,
   LogOut,
@@ -32,7 +31,7 @@ const VENDOR_NAV = [
 
 export default function VendorNavbar() {
   const pathname = usePathname();
-  const { account, business, routes, activeRoute, trade, switchRoute, switchToHousehold, logout } = useVendor();
+  const { account, business, routes, activeRoute, trade, switchRoute, logout } = useVendor();
   const [menuOpen, setMenuOpen] = useState(false);
   const [muted, setMuted] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -100,12 +99,11 @@ export default function VendorNavbar() {
             })}
           </nav>
 
-          {/* Right: Quick Command + Audio Mute + Persona Switcher + Route/Account Menu */}
+          {/* Right: Quick Command + Audio Mute + Isolated Workspace Badge + Route/Account Menu */}
           <div className="flex items-center gap-2 flex-shrink-0">
             <CommandPalette
               persona="vendor"
               activeRouteId={activeRoute.id}
-              onSwitchPersona={switchToHousehold}
               onLogout={logout}
             />
             <button
@@ -122,23 +120,10 @@ export default function VendorNavbar() {
               {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
 
-            <div className="flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/80 text-xs font-bold">
-              <button
-                onClick={() => {
-                  playSuccessChime();
-                  switchToHousehold();
-                }}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-slate-500 hover:text-blue-700 transition-colors"
-                title="Switch to Ghar (Household) Mode"
-              >
-                <Home className="w-3.5 h-3.5" />
-                <span>Ghar</span>
-              </button>
-              <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-600 text-white shadow-2xs">
-                <Store className="w-3.5 h-3.5" />
-                <span>Vyapari</span>
-              </span>
-            </div>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-2xs">
+              <Store className="w-3.5 h-3.5" />
+              <span>Vyapari App</span>
+            </span>
 
             <div className="relative" ref={menuRef}>
               <button
@@ -218,17 +203,12 @@ export default function VendorNavbar() {
 
       {/* Mobile Top Bar */}
       <header className="md:hidden sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 h-14 flex items-center justify-between gap-2 print:hidden">
-        <div className="flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold">
-          <button
-            onClick={() => {
-              playSuccessChime();
-              switchToHousehold();
-            }}
-            className="px-2.5 py-1 rounded-lg text-slate-500"
-          >
-            Ghar
-          </button>
-          <span className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white shadow-2xs">Vyapari</span>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-2xs flex-shrink-0">
+            <Store className="w-3.5 h-3.5" />
+            <span>Vyapari</span>
+          </span>
+          <span className="text-xs font-extrabold text-slate-900 truncate">{business.businessName}</span>
         </div>
 
         <div className="flex items-center gap-1.5">

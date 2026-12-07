@@ -38,11 +38,30 @@ export function isAddVendorCommand(lower: string): boolean {
   );
 }
 
-export function detectHouseholdIntent(text: string): HouseholdIntent {
+export function detectHouseholdIntent(text: string, intentHint?: string): HouseholdIntent {
   const lower = normalizeIndicDigits(text).toLowerCase().trim();
   if (isUndoCommand(lower)) return 'undo_last';
   if (isAddVendorCommand(lower)) return 'add_vendor';
   if (isQueryCommand(lower)) return 'query_hisaab';
+
+  if (
+    intentHint === 'ask' &&
+    (lower.includes('?') ||
+      /\b(?:hisaab|hisab|kitna|kitne|bill|total|baaki|pending|ketla|ketlu|kiti|how much|batao|dikhao|jar|jars|kapde)\b/i.test(
+        lower
+      ))
+  ) {
+    return 'query_hisaab';
+  }
+
+  if (
+    intentHint === 'add_vendor' &&
+    (/\b(?:rate|kimat|price|monthly|mahina|phone|mobile|rupaye|rupaiya|rs)\b/i.test(lower) ||
+      /\b[6-9]\d{9}\b/.test(lower))
+  ) {
+    return 'add_vendor';
+  }
+
   return 'log_entry';
 }
 
@@ -597,8 +616,8 @@ export function parseDoorstepEntries(rawTranscript: string): ParseResult {
   };
 }
 
-export function parseHouseholdTranscript(rawTranscript: string): ParseResult {
-  const intent = detectHouseholdIntent(rawTranscript);
+export function parseHouseholdTranscript(rawTranscript: string, intentHint?: string): ParseResult {
+  const intent = detectHouseholdIntent(rawTranscript, intentHint);
   if (intent === 'undo_last') {
     return {
       success: true,

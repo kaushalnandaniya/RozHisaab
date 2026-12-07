@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { prisma } from '@/lib/prisma';
-import { getActiveHousehold } from '@/lib/db/context';
+import { getActiveHousehold, getErrorStatus } from '@/lib/db/context';
 import { parseHouseholdWithAI } from '@/lib/ai-parser';
 import { computeHouseholdVendorSummary } from '@/lib/ledger/calculator';
 import { isValidISODate, monthOf, monthRange, todayISO } from '@/lib/dates';
@@ -18,7 +18,7 @@ import { formatQty } from '@/lib/persona';
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { transcript, date, loggedBy, autoSave = true } = body || {};
+    const { transcript, date, loggedBy, intentHint, autoSave = true } = body || {};
 
     if (!transcript || typeof transcript !== 'string' || !transcript.trim()) {
       return NextResponse.json({ error: 'Missing or invalid transcript' }, { status: 400 });
@@ -26,7 +26,10 @@ export async function POST(req: NextRequest) {
 
     const targetDate = isValidISODate(date) ? date : todayISO();
     const { household, activeMember } = await getActiveHousehold();
-    const result = await parseHouseholdWithAI(transcript);
+    const result = await parseHouseholdWithAI(
+      transcript,
+      typeof intentHint === 'string' ? intentHint : undefined
+    );
 
     // =========================================================================
     // 1. ATOMIC BATCH VOICE UNDO (Household DoorstepEntry ONLY)
@@ -325,6 +328,6 @@ export async function POST(req: NextRequest) {
   } catch (error: unknown) {
     console.error('Error in /api/household/voice:', error);
     const message = error instanceof Error ? error.message : 'Failed to process household voice command';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }

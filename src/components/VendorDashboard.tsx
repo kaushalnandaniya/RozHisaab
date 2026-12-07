@@ -68,7 +68,7 @@ interface VendorDashboardProps {
   addedCustomerNotice?: any | null;
   queryAnswer?: { title: string; summary: string } | null;
   addFlatSignal?: number;
-  onTranscript: (text: string) => void;
+  onTranscript: (text: string, intentHint?: string) => void;
   onBulkDeliver?: () => Promise<void> | void;
   onQuickFeedback?: (
     message: string,

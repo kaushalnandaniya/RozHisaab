@@ -68,13 +68,42 @@ export function hasVendorFlatOrCustomerSignal(lower: string, strictVendor: boole
   return { hasAddKeyword, hasDeliveryVerb, hasFlatReference, hasCustomerReference };
 }
 
-export function detectVendorIntent(text: string): VendorIntent {
+export function detectVendorIntent(text: string, intentHint?: string): VendorIntent {
   const lower = normalizeIndicDigits(text).toLowerCase().trim();
   if (isUndoCommand(lower)) return 'undo_last';
   if (isQueryCommand(lower)) return 'query_hisaab';
 
   const { hasAddKeyword, hasDeliveryVerb, hasFlatReference, hasCustomerReference } =
     hasVendorFlatOrCustomerSignal(lower, true);
+
+  const hasQuantityWord = Boolean(
+    lower.match(
+      /(?:^|\s|[,\.!?])(?:litre|liter|लीटर|can|cans|कैन|जार|l|dedh|dhaai|sawa|paune|aadha|દોઢ|અઢી|પોણા|સવા|દૂધ|પાણી|पाणी|दीड|अडीच|पावणे|सव्वा)(?:\s|$|[,\.!?])/i
+    ) ||
+      lower.match(
+        /(?:^|\s|[,\.!?])\d+(?:\.\d+)?\s*(?:litre|liter|लीटर|can|cans|l|લિટર|લીટર)(?:\s|$|[,\.!?])/i
+      )
+  );
+
+  if (
+    intentHint === 'ask' &&
+    (lower.includes('?') ||
+      /\b(?:hisaab|hisab|kitna|kitne|kitni|bill|total|balance|vasooli|baaki|pending|due|ketla|ketlu|kiti|how much|batao|dikhao)\b/i.test(
+        lower
+      ) ||
+      ((hasFlatReference || hasCustomerReference) && !hasDeliveryVerb && !hasQuantityWord))
+  ) {
+    return 'query_hisaab';
+  }
+
+  if (
+    intentHint === 'add_flat' &&
+    (hasFlatReference || hasCustomerReference) &&
+    !hasDeliveryVerb &&
+    !hasQuantityWord
+  ) {
+    return 'add_customer';
+  }
 
   if (hasAddKeyword && (hasFlatReference || hasCustomerReference) && !hasDeliveryVerb) {
     return 'add_customer';
@@ -315,8 +344,12 @@ export function parseVendorQuery(rawTranscript: string): ParseResult {
   };
 }
 
-export function parseVendorTranscript(rawTranscript: string, defaultUnit: string = 'litres'): ParseResult {
-  const intent = detectVendorIntent(rawTranscript);
+export function parseVendorTranscript(
+  rawTranscript: string,
+  defaultUnit: string = 'litres',
+  intentHint?: string
+): ParseResult {
+  const intent = detectVendorIntent(rawTranscript, intentHint);
   if (intent === 'undo_last') {
     return {
       success: true,

@@ -10,7 +10,6 @@ import {
   Settings,
   Share2,
   Check,
-  Store,
   Home,
   ChevronDown,
   LogIn,
@@ -33,7 +32,7 @@ const HOUSEHOLD_NAV = [
 
 export default function HouseholdNavbar() {
   const pathname = usePathname();
-  const { account, household, members, activeMember, switchMember, switchToVendor, logout } = useHousehold();
+  const { account, household, members, activeMember, switchMember, logout } = useHousehold();
   const [copied, setCopied] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -116,12 +115,11 @@ export default function HouseholdNavbar() {
             })}
           </nav>
 
-          {/* Right: Quick Command + Audio Mute + Persona Switcher + Unified Profile Menu */}
+          {/* Right: Quick Command + Audio Mute + Isolated Workspace Badge + Unified Profile Menu */}
           <div className="flex items-center gap-2 flex-shrink-0">
             <CommandPalette
               persona="household"
               activeMemberName={activeMember.name}
-              onSwitchPersona={switchToVendor}
               onLogout={logout}
             />
             <button
@@ -138,23 +136,10 @@ export default function HouseholdNavbar() {
               {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
 
-            <div className="flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/80 text-xs font-bold">
-              <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white text-blue-700 shadow-2xs">
-                <Home className="w-3.5 h-3.5" />
-                <span>Ghar</span>
-              </span>
-              <button
-                onClick={() => {
-                  playSuccessChime();
-                  switchToVendor();
-                }}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-slate-500 hover:text-emerald-700 transition-colors"
-                title="Switch to Vyapari (Vendor) Mode"
-              >
-                <Store className="w-3.5 h-3.5" />
-                <span>Vyapari</span>
-              </button>
-            </div>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-blue-50 border border-blue-200/80 text-blue-700 text-xs font-bold">
+              <Home className="w-3.5 h-3.5" />
+              <span>Ghar Ledger</span>
+            </span>
 
             {/* Unified Family & Account Popover */}
             <div className="relative" ref={menuRef}>
@@ -253,18 +238,11 @@ export default function HouseholdNavbar() {
       {/* Mobile Top Bar — Single Clean Row */}
       <header className="md:hidden sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 h-14 flex items-center justify-between gap-2 print:hidden">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold">
-            <span className="px-2.5 py-1 rounded-lg bg-white text-blue-700 shadow-2xs">Ghar</span>
-            <button
-              onClick={() => {
-                playSuccessChime();
-                switchToVendor();
-              }}
-              className="px-2.5 py-1 rounded-lg text-slate-500"
-            >
-              Vyapari
-            </button>
-          </div>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-blue-50 border border-blue-200/80 text-blue-700 text-xs font-bold flex-shrink-0">
+            <Home className="w-3.5 h-3.5" />
+            <span>Ghar</span>
+          </span>
+          <span className="text-xs font-extrabold text-slate-900 truncate">{household.name}</span>
         </div>
 
         <div className="flex items-center gap-1.5">

@@ -103,8 +103,10 @@ export default function LoginPage() {
       }
 
       playSuccessChime();
-      const defaultTarget = data.activePersona === 'vendor' ? '/vendor' : '/household';
-      const target = mode === 'login' && nextPath ? nextPath : defaultTarget;
+      const loginPersona = data.activePersona === 'vendor' ? 'vendor' : 'household';
+      const personaHome = loginPersona === 'vendor' ? '/vendor' : '/household';
+      const target =
+        mode === 'login' && nextPath && nextPath.startsWith(personaHome) ? nextPath : personaHome;
       router.push(target);
       router.refresh();
     } catch {
@@ -241,30 +243,37 @@ export default function LoginPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <Link
-                  href="/household"
-                  className={`flex items-center justify-center gap-1.5 py-3 px-3 rounded-xl text-xs font-bold transition-all ${
-                    currentPersona === 'household'
-                      ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-sm'
-                      : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200'
-                  }`}
-                >
-                  <Home className="w-4 h-4" />
-                  <span>Ghar Ledger</span>
-                </Link>
-                <Link
-                  href="/vendor"
-                  className={`flex items-center justify-center gap-1.5 py-3 px-3 rounded-xl text-xs font-bold transition-all ${
-                    currentPersona === 'vendor'
-                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
-                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
-                  }`}
-                >
-                  <Store className="w-4 h-4" />
-                  <span>Vyapari Console</span>
-                </Link>
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 flex items-center justify-between gap-3">
+                <div>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${
+                      currentPersona === 'vendor'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-blue-100 text-blue-800'
+                    }`}
+                  >
+                    {currentPersona === 'vendor' ? 'Vyapari Account' : 'Household Account'}
+                  </span>
+                  <p className="text-xs text-slate-600 mt-1">
+                    {currentPersona === 'vendor'
+                      ? 'Isolated delivery routes, customers, and Vasooli billing.'
+                      : 'Isolated family doorstep logs, empty jars, and monthly settlement.'}
+                  </p>
+                </div>
               </div>
+
+              <Link
+                href={currentPersona === 'vendor' ? '/vendor' : '/household'}
+                className={`w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-black text-white shadow-sm transition-all ${
+                  currentPersona === 'vendor'
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : 'bg-blue-600 hover:bg-blue-700'
+                }`}
+              >
+                {currentPersona === 'vendor' ? <Store className="w-4 h-4" /> : <Home className="w-4 h-4" />}
+                <span>{currentPersona === 'vendor' ? 'Open Vyapari Console' : 'Open Ghar Ledger'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
 
               <button
                 type="button"
@@ -343,7 +352,9 @@ export default function LoginPage() {
                     </div>
 
                     <div>
-                      <label className="font-bold text-slate-700 block mb-1.5">Start With Workspace</label>
+                      <label className="font-bold text-slate-700 block mb-1.5">
+                        Dedicated Workspace <span className="text-slate-400 font-normal">(Separated Apps)</span>
+                      </label>
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
@@ -462,7 +473,8 @@ export default function LoginPage() {
             </div>
           )}
 
-          {/* Explicit Opt-In Live Demo Launchpad */}
+          {/* Explicit Opt-In Live Demo Launchpad (shown when not signed into a private account) */}
+          {!currentAccount && (
           <div className="bg-white/95 border border-amber-200/90 rounded-3xl p-4 sm:p-5 shadow-xs space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div className="space-y-0.5">
@@ -521,6 +533,7 @@ export default function LoginPage() {
               </button>
             </div>
           </div>
+          )}
         </div>
       </div>
     </div>

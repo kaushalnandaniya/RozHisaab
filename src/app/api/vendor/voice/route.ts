@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { prisma } from '@/lib/prisma';
-import { getActiveVendorContext } from '@/lib/db/context';
+import { getActiveVendorContext, getErrorStatus } from '@/lib/db/context';
 import { parseVendorWithAI } from '@/lib/ai-parser';
 import { computeCustomerBalance } from '@/lib/ledger/calculator';
 import { findCustomerMatch, normalizeFlat } from '@/lib/customer-match';
@@ -21,7 +21,7 @@ import { formatQty } from '@/lib/persona';
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { transcript, date, routeId } = body || {};
+    const { transcript, date, routeId, intentHint } = body || {};
 
     if (!transcript || typeof transcript !== 'string' || !transcript.trim()) {
       return NextResponse.json({ error: 'Missing or invalid transcript' }, { status: 400 });
@@ -29,7 +29,11 @@ export async function POST(req: NextRequest) {
 
     const targetDate = isValidISODate(date) ? date : todayISO();
     const { business, activeRoute, trade } = await getActiveVendorContext(routeId);
-    const result = await parseVendorWithAI(transcript, trade.unit);
+    const result = await parseVendorWithAI(
+      transcript,
+      trade.unit,
+      typeof intentHint === 'string' ? intentHint : undefined
+    );
 
     // =========================================================================
     // 1. ATOMIC BATCH VOICE UNDO (Vendor CustomerDelivery ONLY)
@@ -360,6 +364,6 @@ export async function POST(req: NextRequest) {
   } catch (error: unknown) {
     console.error('Error in /api/vendor/voice:', error);
     const message = error instanceof Error ? error.message : 'Failed to process vendor voice command';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }

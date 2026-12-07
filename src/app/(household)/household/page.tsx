@@ -284,7 +284,7 @@ export default function HouseholdHomePage() {
     }
   };
 
-  const handleTranscript = async (transcript: string) => {
+  const handleTranscript = async (transcript: string, intentHint?: string) => {
     if (!transcript.trim()) return;
     setIsProcessing(true);
     setQueryAnswer(null);
@@ -293,6 +293,7 @@ export default function HouseholdHomePage() {
 
     const payload = {
       transcript,
+      intentHint,
       date: selectedDate,
       loggedBy: activeMember.name,
     };

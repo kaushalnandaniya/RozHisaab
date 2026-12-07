@@ -32,7 +32,6 @@ interface HouseholdContextValue {
   addMember: (name: string) => Promise<void>;
   removeMember: (memberId: string) => Promise<void>;
   updateHousehold: (patch: { name?: string; syncCode?: string; joinSyncCode?: string; selectedServices?: string[] }) => Promise<{ ok: boolean; error?: string }>;
-  switchToVendor: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -78,12 +77,6 @@ export function HouseholdProvider({ children }: { children: React.ReactNode }) {
   }, [applyPayload]);
 
   useEffect(() => {
-    // Sync server session persona when entering /household/*
-    fetch('/api/session', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ activePersona: 'household' }),
-    }).catch(() => {});
     refreshProfile();
   }, [refreshProfile]);
 
@@ -133,18 +126,6 @@ export function HouseholdProvider({ children }: { children: React.ReactNode }) {
     [mutateProfile]
   );
 
-  const switchToVendor = useCallback(async () => {
-    try {
-      await fetch('/api/session', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ activePersona: 'vendor' }),
-      });
-    } finally {
-      router.push('/vendor');
-    }
-  }, [router]);
-
   const logout = useCallback(async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
     setAccount(null);
@@ -165,7 +146,6 @@ export function HouseholdProvider({ children }: { children: React.ReactNode }) {
         addMember,
         removeMember,
         updateHousehold,
-        switchToVendor,
         logout,
       }}
     >

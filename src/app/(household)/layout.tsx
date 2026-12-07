@@ -1,6 +1,7 @@
 import React from 'react';
 import { redirect } from 'next/navigation';
 import { hasWorkspaceAccess } from '@/lib/auth';
+import { getWorkspaceSession } from '@/lib/db/context';
 import { HouseholdProvider } from '@/components/household/HouseholdContext';
 import HouseholdNavbar from '@/components/household/HouseholdNavbar';
 import DemoModeBanner from '@/components/DemoModeBanner';
@@ -11,6 +12,11 @@ export default async function HouseholdLayout({ children }: { children: React.Re
   const access = await hasWorkspaceAccess();
   if (!access.allowed) {
     redirect('/login?next=/household');
+  }
+
+  const session = await getWorkspaceSession();
+  if (session.activePersona !== 'household') {
+    redirect('/vendor');
   }
 
   return (

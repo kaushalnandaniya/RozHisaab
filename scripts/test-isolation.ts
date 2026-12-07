@@ -62,6 +62,15 @@ async function runUnitChecks() {
   const v4 = parseVendorTranscript('નવો ગ્રાહક ઉમેરો ફ્લેટ ૨૦૧ શાહ સાહેબ');
   assert(v4.intent === 'add_customer' && v4.newCustomer?.flatNumber === 'Flat 201', 'Vendor parser: Gujarati ૨૦૧ -> Flat 201');
 
+  const hHint = parseHouseholdTranscript('paani ka hisaab', 'ask');
+  assert(hHint.intent === 'query_hisaab', 'Household parser: intentHint="ask" disambiguates query cleanly');
+
+  const vHintFlat = parseVendorTranscript('Flat 405 Nandaniya ji', 'litres', 'add_flat');
+  assert(vHintFlat.intent === 'add_customer' && vHintFlat.newCustomer?.flatNumber === 'Flat 405', 'Vendor parser: intentHint="add_flat" adds customer without keyword');
+
+  const vHintAsk = parseVendorTranscript('Flat 402', 'litres', 'ask');
+  assert(vHintAsk.intent === 'query_hisaab' && vHintAsk.query?.targetFlat === 'Flat 402', 'Vendor parser: intentHint="ask" queries flat balance');
+
   console.log('\n--- 2. Event-Sourced Balance Calculators & Customer Matching ---');
 
   const bal = computeCustomerBalance(
@@ -133,7 +142,7 @@ async function runLiveApiChecks(baseUrl: string) {
     'Tampered rozhisaab_session cookie is rejected and redirected to /login'
   );
 
-  // 3.0b Explicit Opt-In Demo Mode unlocks all pages cleanly
+  // 3.0b Explicit Opt-In Demo Mode unlocks strictly its selected workspace (no cross-workspace tangling)
   const demoStart = await json('/api/auth/demo', {
     method: 'POST',
     body: JSON.stringify({ persona: 'household' }),
@@ -144,31 +153,50 @@ async function runLiveApiChecks(baseUrl: string) {
     'POST /api/auth/demo sets rozhisaab_demo=1 and returns /household'
   );
 
-  for (const route of [
-    '/login',
-    '/household',
-    '/household/ledger',
-    '/household/settle',
-    '/household/settings',
-    '/vendor',
-    '/vendor/customers',
-    '/vendor/invoices',
-    '/vendor/settings',
-    '/',
-    '/ledger',
-    '/settle',
-    '/vendors',
-  ]) {
+  for (const route of ['/login', '/household', '/household/ledger', '/household/settle', '/household/settings', '/']) {
     const r = await fetch(`${baseUrl}${route}`, { headers: { Cookie: demoCookie } });
-    assert(r.status === 200, `Demo-unlocked route ${route} resolves cleanly (HTTP ${r.status})`);
+    assert(r.status === 200, `Demo Household route ${route} resolves cleanly (HTTP ${r.status})`);
   }
+
+  // Attempting to switch activePersona via PUT /api/session is strictly blocked (HTTP 403)
+  const toggleAttempt = await json('/api/session', {
+    method: 'PUT',
+    headers: { Cookie: demoCookie },
+    body: JSON.stringify({ activePersona: 'vendor' }),
+  });
+  assert(toggleAttempt.status === 403, 'PUT /api/session rejects cross-workspace persona toggle with HTTP 403');
+
+  // Household session visiting /vendor redirects back to /household and /api/vendor/* returns HTTP 403
+  const hhToVendorPage = await fetch(`${baseUrl}/vendor`, { redirect: 'manual', headers: { Cookie: demoCookie } });
+  const hhToVendorLoc = hhToVendorPage.headers.get('location') || '';
+  assert(
+    hhToVendorPage.status >= 300 && hhToVendorPage.status < 400 && hhToVendorLoc.includes('/household'),
+    'Household session visiting /vendor is redirected back to /household'
+  );
+  const hhToVendorApi = await json('/api/vendor/customers', { headers: { Cookie: demoCookie } });
+  assert(hhToVendorApi.status === 403, 'Household session calling /api/vendor/customers is blocked (HTTP 403)');
 
   const today = todayISO();
   const currentMonth = monthOf(today);
 
   const initSession = (await json('/api/session')).data.session;
   const initHH = (await json('/api/household/profile')).data;
+  await json('/api/auth/demo', { method: 'POST', body: JSON.stringify({ persona: 'vendor' }) });
+  for (const route of ['/vendor', '/vendor/customers', '/vendor/invoices', '/vendor/settings']) {
+    const r = await fetch(`${baseUrl}${route}`, { headers: { Cookie: demoCookie } });
+    assert(r.status === 200, `Demo Vendor route ${route} resolves cleanly (HTTP ${r.status})`);
+  }
+  const vToHhPage = await fetch(`${baseUrl}/household`, { redirect: 'manual', headers: { Cookie: demoCookie } });
+  const vToHhLoc = vToHhPage.headers.get('location') || '';
+  assert(
+    vToHhPage.status >= 300 && vToHhPage.status < 400 && vToHhLoc.includes('/vendor'),
+    'Vendor session visiting /household is redirected back to /vendor'
+  );
+  const vToHhApi = await json('/api/household/entries', { headers: { Cookie: demoCookie } });
+  assert(vToHhApi.status === 403, 'Vendor session calling /api/household/entries is blocked (HTTP 403)');
+
   const initVendor = (await json('/api/vendor/profile')).data;
+  await json('/api/auth/demo', { method: 'POST', body: JSON.stringify({ persona: 'household' }) });
   const initWater = (await json('/api/household/vendors')).data.vendors.find((v: any) => v.category === 'water');
   const startJars = initWater.jarDepositBalance;
 
@@ -288,6 +316,9 @@ async function runLiveApiChecks(baseUrl: string) {
     assert(hhPay.data.success === true && hhPay.data.payment?.id, 'POST /api/household/settle records HouseholdPayment');
     createdHHPaymentId = hhPay.data.payment.id;
 
+    // Switch demo portal to Vendor workspace (strictly separate from Household)
+    await json('/api/auth/demo', { method: 'POST', body: JSON.stringify({ persona: 'vendor' }) });
+
     // 3.4 Multi-Route Isolation: create Tower B, verify same flat "Flat 402" allowed in Tower B without colliding with Tower A!
     const addRouteRes = await json('/api/vendor/profile', {
       method: 'PUT',
@@ -362,10 +393,10 @@ async function runLiveApiChecks(baseUrl: string) {
     });
     assert(vendorRejectHH.data.success === false, '/api/vendor/voice rejects household add_vendor command');
 
-    const hhAfterVendorOps = (await json('/api/household/profile')).data;
+    const vendorBlockedHH = await json('/api/household/profile');
     assert(
-      hhAfterVendorOps.activeMember.name === initHH.activeMember.name,
-      'Vendor operations never alter Household activeMember'
+      vendorBlockedHH.status === 403,
+      'Vendor workspace cannot read or alter Household workspace (/api/household/profile -> 403)'
     );
 
     // 3.7 Bulk "Mark Route Delivered" + Atomic Batch Undo
@@ -465,6 +496,7 @@ async function runLiveApiChecks(baseUrl: string) {
     });
     assert(linkedDeliv.data.success === true, 'Vendor logs delivery for linked flat');
 
+    await json('/api/auth/demo', { method: 'POST', body: JSON.stringify({ persona: 'household' }) });
     const pendingConfs = await json('/api/household/confirmations?status=pending');
     const matchedConf = (pendingConfs.data.confirmations || []).find(
       (c: any) => c.deliveryDate === '2026-10-16' && c.quantity === 1.5
@@ -496,6 +528,7 @@ async function runLiveApiChecks(baseUrl: string) {
     }
 
     // Dispute flow
+    await json('/api/auth/demo', { method: 'POST', body: JSON.stringify({ persona: 'vendor' }) });
     await json('/api/vendor/voice', {
       method: 'POST',
       body: JSON.stringify({
@@ -504,6 +537,7 @@ async function runLiveApiChecks(baseUrl: string) {
         routeId: createdRouteId,
       }),
     });
+    await json('/api/auth/demo', { method: 'POST', body: JSON.stringify({ persona: 'household' }) });
     const pending2 = await json('/api/household/confirmations?status=pending');
     const disputeTarget = (pending2.data.confirmations || []).find((c: any) => c.deliveryDate === '2026-10-17');
     assert(Boolean(disputeTarget), 'Second linked delivery queued for dispute check');
@@ -520,6 +554,7 @@ async function runLiveApiChecks(baseUrl: string) {
         dispRes.status === 200 && dispRes.data.delivery?.confirmationStatus === 'disputed',
         'Household can flag delivery as disputed with reason note'
       );
+      await json('/api/auth/demo', { method: 'POST', body: JSON.stringify({ persona: 'vendor' }) });
       const custAfterDispute = (await json(`/api/vendor/customers?routeId=${createdRouteId}`)).data.customers.find(
         (c: any) => c.id === createdCustId
       );
@@ -530,24 +565,36 @@ async function runLiveApiChecks(baseUrl: string) {
       );
     }
 
-    // 3.9 Multi-User Auth & Strict Per-Account Isolation
-    console.log('\n--- 4. Multi-User Auth & Per-Account Workspace Isolation ---');
+    // 3.9 Multi-User Auth & Strict Per-Account + Cross-Workspace Isolation
+    console.log('\n--- 4. Multi-User Auth & Strict Workspace Separation ---');
     const ts = Date.now();
-    const regA = await json('/api/auth/register', {
+    const regHA = await json('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({
-        identifier: `iso_a_${ts}@test.local`,
-        displayName: 'User Alpha',
+        identifier: `iso_ha_${ts}@test.local`,
+        displayName: 'Household Alpha',
         password: 'password123',
+        startingPersona: 'household',
       }),
     });
-    assert(regA.status === 201 && Boolean(regA.cookie), 'Register Account A succeeds and issues signed HTTP-only cookie');
-    if (regA.data.account?.id) createdAccountIds.push(regA.data.account.id);
+    assert(regHA.status === 201 && Boolean(regHA.cookie), 'Register Household Account A succeeds');
+    if (regHA.data.account?.id) createdAccountIds.push(regHA.data.account.id);
+
+    const regHA2 = await json('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        identifier: `iso_ha2_${ts}@test.local`,
+        displayName: 'Household Beta',
+        password: 'password123',
+        startingPersona: 'household',
+      }),
+    });
+    if (regHA2.data.account?.id) createdAccountIds.push(regHA2.data.account.id);
 
     const dupReg = await json('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({
-        identifier: `iso_a_${ts}@test.local`,
+        identifier: `iso_ha_${ts}@test.local`,
         displayName: 'Duplicate Alpha',
         password: 'password123',
       }),
@@ -556,77 +603,102 @@ async function runLiveApiChecks(baseUrl: string) {
 
     const badLogin = await json('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ identifier: `iso_a_${ts}@test.local`, password: 'wrongpassword' }),
+      body: JSON.stringify({ identifier: `iso_ha_${ts}@test.local`, password: 'wrongpassword' }),
     });
     assert(badLogin.status === 401, 'Invalid password login is rejected with HTTP 401');
 
-    const regB = await json('/api/auth/register', {
+    const regVA = await json('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({
-        identifier: `iso_b_${ts}@test.local`,
-        displayName: 'User Beta',
+        identifier: `iso_va_${ts}@test.local`,
+        displayName: 'Vendor Alpha',
         password: 'password123',
         startingPersona: 'vendor',
       }),
     });
     assert(
-      regB.status === 201 && Boolean(regB.cookie) && regB.data.activePersona === 'vendor',
-      'Register Account B with startingPersona="vendor" succeeds with separate cookie'
+      regVA.status === 201 && Boolean(regVA.cookie) && regVA.data.activePersona === 'vendor',
+      'Register Vendor Account A succeeds with startingPersona="vendor"'
     );
-    if (regB.data.account?.id) createdAccountIds.push(regB.data.account.id);
+    if (regVA.data.account?.id) createdAccountIds.push(regVA.data.account.id);
 
-    const meA = await json('/api/auth/me', { headers: { Cookie: regA.cookie } });
-    const meB = await json('/api/auth/me', { headers: { Cookie: regB.cookie } });
+    const regVA2 = await json('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        identifier: `iso_va2_${ts}@test.local`,
+        displayName: 'Vendor Beta',
+        password: 'password123',
+        startingPersona: 'vendor',
+      }),
+    });
+    if (regVA2.data.account?.id) createdAccountIds.push(regVA2.data.account.id);
+
+    const meA = await json('/api/auth/me', { headers: { Cookie: regHA.cookie } });
+    const meB = await json('/api/auth/me', { headers: { Cookie: regVA.cookie } });
     const meGuest = await json('/api/auth/me');
     assert(
       meA.data.authenticated === true &&
-        meA.data.account?.displayName === 'User Alpha' &&
+        meA.data.account?.displayName === 'Household Alpha' &&
         meB.data.authenticated === true &&
-        meB.data.account?.displayName === 'User Beta' &&
+        meB.data.account?.displayName === 'Vendor Alpha' &&
         meGuest.data.authenticated === false,
-      '/api/auth/me strictly distinguishes Account A, Account B, and Guest Demo'
+      '/api/auth/me strictly distinguishes Household Alpha, Vendor Alpha, and Guest Demo'
     );
 
-    const profA = await json('/api/household/profile', { headers: { Cookie: regA.cookie } });
-    const profB = await json('/api/household/profile', { headers: { Cookie: regB.cookie } });
-    const bizA = await json('/api/vendor/profile', { headers: { Cookie: regA.cookie } });
-    const bizB = await json('/api/vendor/profile', { headers: { Cookie: regB.cookie } });
+    const profA = await json('/api/household/profile', { headers: { Cookie: regHA.cookie } });
+    const profA2 = await json('/api/household/profile', { headers: { Cookie: regHA2.cookie } });
+    const bizA = await json('/api/vendor/profile', { headers: { Cookie: regVA.cookie } });
+    const bizA2 = await json('/api/vendor/profile', { headers: { Cookie: regVA2.cookie } });
     if (profA.data.household?.id) createdHouseholdIds.push(profA.data.household.id);
-    if (profB.data.household?.id) createdHouseholdIds.push(profB.data.household.id);
+    if (profA2.data.household?.id) createdHouseholdIds.push(profA2.data.household.id);
     if (bizA.data.business?.id) createdBizIds.push(bizA.data.business.id);
-    if (bizB.data.business?.id) createdBizIds.push(bizB.data.business.id);
+    if (bizA2.data.business?.id) createdBizIds.push(bizA2.data.business.id);
+
+    // Cross-workspace strict separation checks on private accounts
+    const hhCrossVendor = await json('/api/vendor/profile', { headers: { Cookie: regHA.cookie } });
+    const vendorCrossHH = await json('/api/household/profile', { headers: { Cookie: regVA.cookie } });
+    const accountToggleAttempt = await json('/api/session', {
+      method: 'PUT',
+      headers: { Cookie: regHA.cookie },
+      body: JSON.stringify({ activePersona: 'vendor' }),
+    });
+    assert(
+      hhCrossVendor.status === 403 && vendorCrossHH.status === 403 && accountToggleAttempt.status === 403,
+      'Private Household & Vendor accounts are strictly separated (cross-API = 403, toggle = 403)'
+    );
 
     assert(
-      profA.data.household.id !== profB.data.household.id &&
+      profA.data.household.id !== profA2.data.household.id &&
         profA.data.household.id !== initHH.household.id &&
-        bizA.data.business.id !== bizB.data.business.id,
-      'Account A, Account B, and Demo each get isolated Household & VendorBusiness workspaces'
+        bizA.data.business.id !== bizA2.data.business.id,
+      'Each registered Household and Vendor account receives its own isolated workspace'
     );
 
-    // Log entry in Account A and add flat in Account A; verify Account B sees ZERO of Account A's records
+    // Log entry in Household Alpha & add flat in Vendor Alpha; verify zero leakage to Household Beta & Vendor Beta
     await json('/api/household/voice', {
       method: 'POST',
-      headers: { Cookie: regA.cookie },
+      headers: { Cookie: regHA.cookie },
       body: JSON.stringify({ transcript: 'Aaj doodh 2 litre liya', date: today }),
     });
     await json('/api/vendor/customers', {
       method: 'POST',
-      headers: { Cookie: regA.cookie },
+      headers: { Cookie: regVA.cookie },
       body: JSON.stringify({ flatNumber: 'Flat 999', customerName: 'Alpha Private Client', dailyQuantity: 3 }),
     });
 
-    const entriesA = (await json(`/api/household/entries?date=${today}`, { headers: { Cookie: regA.cookie } })).data.entries;
-    const entriesB = (await json(`/api/household/entries?date=${today}`, { headers: { Cookie: regB.cookie } })).data.entries;
-    const custsA = (await json('/api/vendor/customers', { headers: { Cookie: regA.cookie } })).data.customers;
-    const custsB = (await json('/api/vendor/customers', { headers: { Cookie: regB.cookie } })).data.customers;
+    const entriesA = (await json(`/api/household/entries?date=${today}`, { headers: { Cookie: regHA.cookie } })).data.entries;
+    const entriesA2 = (await json(`/api/household/entries?date=${today}`, { headers: { Cookie: regHA2.cookie } })).data.entries;
+    const custsA = (await json('/api/vendor/customers', { headers: { Cookie: regVA.cookie } })).data.customers;
+    const custsA2 = (await json('/api/vendor/customers', { headers: { Cookie: regVA2.cookie } })).data.customers;
     assert(
-      entriesA.length === 1 && entriesB.length === 0 && custsA.length === 1 && custsB.length === 0,
-      'Complete data isolation: Account A household entries & vendor flats never leak to Account B'
+      entriesA.length === 1 && entriesA2.length === 0 && custsA.length === 1 && custsA2.length === 0,
+      'Complete data isolation: Alpha household entries & vendor flats never leak to Beta accounts'
     );
 
-    const logoutRes = await json('/api/auth/logout', { method: 'POST', headers: { Cookie: regA.cookie } });
+    const logoutRes = await json('/api/auth/logout', { method: 'POST', headers: { Cookie: regHA.cookie } });
     assert(logoutRes.status === 200 && logoutRes.setCookie.includes('Max-Age=0'), 'POST /api/auth/logout clears session cookie');
   } finally {
+    await json('/api/auth/demo', { method: 'POST', body: JSON.stringify({ persona: 'household' }) });
     if (confirmedEntryId) {
       await json(`/api/household/entries?id=${confirmedEntryId}`, { method: 'DELETE' });
     }
@@ -640,14 +712,15 @@ async function runLiveApiChecks(baseUrl: string) {
       });
     }
     if (createdRouteId) {
+      await json('/api/auth/demo', { method: 'POST', body: JSON.stringify({ persona: 'vendor' }) });
       await json('/api/vendor/profile', {
         method: 'PUT',
         body: JSON.stringify({ deleteRouteId: createdRouteId, activeRouteId: initVendor.activeRoute.id }),
       });
     }
-    await json('/api/session', {
-      method: 'PUT',
-      body: JSON.stringify({ activePersona: initSession.activePersona }),
+    await json('/api/auth/demo', {
+      method: 'POST',
+      body: JSON.stringify({ persona: initSession.activePersona }),
     });
     // Clean up temporary test accounts and their isolated workspaces directly via Prisma
     if (createdAccountIds.length > 0) {

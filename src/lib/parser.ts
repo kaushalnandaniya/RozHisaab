@@ -40,9 +40,9 @@ export function parseQueryHisaab(rawTranscript: string, role?: 'household' | 've
   return role === 'vendor' ? parseVendorQuery(rawTranscript) : parseHouseholdQuery(rawTranscript);
 }
 
-export function detectIntent(text: string, role?: 'household' | 'vendor'): UserIntent {
-  if (role === 'household') return detectHouseholdIntent(text);
-  if (role === 'vendor') return detectVendorIntent(text);
+export function detectIntent(text: string, role?: 'household' | 'vendor', intentHint?: string): UserIntent {
+  if (role === 'household') return detectHouseholdIntent(text, intentHint);
+  if (role === 'vendor') return detectVendorIntent(text, intentHint);
 
   // Legacy auto-detect mode (only when caller omits role explicitly)
   const lower = normalizeIndicDigits(text).toLowerCase().trim();
@@ -82,10 +82,11 @@ export function detectIntent(text: string, role?: 'household' | 'vendor'): UserI
 export function parseRuleBased(
   rawTranscript: string,
   role?: 'household' | 'vendor',
-  defaultVendorUnit: string = 'litres'
+  defaultVendorUnit: string = 'litres',
+  intentHint?: string
 ): ParseResult {
-  if (role === 'household') return parseHouseholdTranscript(rawTranscript);
-  if (role === 'vendor') return parseVendorTranscript(rawTranscript, defaultVendorUnit);
+  if (role === 'household') return parseHouseholdTranscript(rawTranscript, intentHint);
+  if (role === 'vendor') return parseVendorTranscript(rawTranscript, defaultVendorUnit, intentHint);
 
   // Legacy auto-detect mode when role is omitted
   const intent = detectIntent(rawTranscript);

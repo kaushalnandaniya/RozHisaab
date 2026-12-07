@@ -20,9 +20,15 @@ export async function PUT(req: NextRequest) {
 
     const data: Record<string, unknown> = {};
     if (body.activePersona !== undefined) {
-      data.activePersona = normalizePersona(body.activePersona);
+      const requested = normalizePersona(body.activePersona);
+      if (requested !== session.activePersona) {
+        return NextResponse.json(
+          { error: 'Household and Vendor workspaces are strictly separated and cannot toggle between each other.' },
+          { status: 403 }
+        );
+      }
     }
-    if (typeof body.activeRouteId === 'string' && session.activeVendorBizId) {
+    if (typeof body.activeRouteId === 'string' && session.activeVendorBizId && session.activePersona === 'vendor') {
       const ownedRoute = await prisma.deliveryRoute.findFirst({
         where: { id: body.activeRouteId, businessId: session.activeVendorBizId },
       });

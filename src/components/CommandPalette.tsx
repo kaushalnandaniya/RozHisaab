@@ -9,8 +9,6 @@ import {
   Receipt,
   Settings,
   Users,
-  Store,
-  Home,
   ArrowRight,
   Sparkles,
   Loader2,
@@ -29,7 +27,6 @@ interface CommandPaletteProps {
   persona: 'household' | 'vendor';
   activeMemberName?: string;
   activeRouteId?: string;
-  onSwitchPersona: () => Promise<void> | void;
   onLogout: () => Promise<void> | void;
 }
 
@@ -46,7 +43,6 @@ export default function CommandPalette({
   persona,
   activeMemberName,
   activeRouteId,
-  onSwitchPersona,
   onLogout,
 }: CommandPaletteProps) {
   const router = useRouter();
@@ -87,17 +83,6 @@ export default function CommandPalette({
 
   const actions = useMemo<PaletteAction[]>(() => {
     const common: PaletteAction[] = [
-      {
-        id: 'switch-persona',
-        label: persona === 'household' ? 'Switch to Vyapari (Vendor) Mode' : 'Switch to Ghar (Household) Mode',
-        subtitle: persona === 'household' ? 'Open delivery route console' : 'Open family doorstep ledger',
-        keywords: 'switch mode ghar vyapari vendor household',
-        icon: persona === 'household' ? Store : Home,
-        run: async () => {
-          setOpen(false);
-          await onSwitchPersona();
-        },
-      },
       {
         id: 'toggle-mute',
         label: muted ? 'Unmute Sound & Voice Replies' : 'Mute Sound & Voice Replies',
@@ -221,7 +206,7 @@ export default function CommandPalette({
       },
       ...common,
     ];
-  }, [persona, muted, onSwitchPersona, onLogout, router]);
+  }, [persona, muted, onLogout, router]);
 
   const trimmed = query.trim();
 

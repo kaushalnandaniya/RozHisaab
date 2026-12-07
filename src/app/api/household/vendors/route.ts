@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getActiveHousehold } from '@/lib/db/context';
+import { getActiveHousehold, getErrorStatus } from '@/lib/db/context';
 import { computeHouseholdVendorSummary } from '@/lib/ledger/calculator';
 import { isValidMonth, monthRange } from '@/lib/dates';
 
@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ vendors: enriched });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to fetch household vendors';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }
 
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true, vendor });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to create vendor';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }
 
@@ -99,7 +99,7 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ success: true, vendor: updated });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to update vendor';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }
 
@@ -116,6 +116,6 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ success: true, message: 'Vendor deleted' });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to delete vendor';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }

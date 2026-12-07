@@ -61,6 +61,13 @@ export default function HouseholdLedgerPage() {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [loading, setLoading] = useState(true);
   const [editingEntry, setEditingEntry] = useState<EditableEntry | null>(null);
+  const [entryToDelete, setEntryToDelete] = useState<{
+    id: string;
+    vendorName: string;
+    entryDate: string;
+    label: string;
+    amount: number;
+  } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [monthlyBudget, setMonthlyBudget] = useState<number>(5000);
   const [editingBudget, setEditingBudget] = useState(false);
@@ -614,7 +621,24 @@ export default function HouseholdLedgerPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDeleteEntry(e.id)}
+                            onClick={() =>
+                              setEntryToDelete({
+                                id: e.id,
+                                vendorName: vendor.displayName,
+                                entryDate: e.entryDate,
+                                label:
+                                  e.action === 'absent'
+                                    ? 'Leave'
+                                    : e.action === 'skipped'
+                                    ? 'Skipped'
+                                    : e.action === 'returned'
+                                    ? 'Jar Return'
+                                    : e.action === 'advance'
+                                    ? 'Advance'
+                                    : `${formatQty(e.quantity)} ${e.unit}`,
+                                amount: e.amountCalculated,
+                              })
+                            }
                             className="p-1 text-slate-300 hover:text-rose-600 rounded-lg opacity-70 group-hover:opacity-100 transition-all"
                             title="Delete entry"
                           >
@@ -648,6 +672,56 @@ export default function HouseholdLedgerPage() {
         onClose={() => setEditingEntry(null)}
         onSave={handleSaveEditedEntry}
       />
+
+      {entryToDelete && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setEntryToDelete(null);
+          }}
+        >
+          <div className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center flex-shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base font-extrabold text-slate-900">Delete Ledger Entry?</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Remove <strong className="text-slate-800">{entryToDelete.vendorName}</strong> (
+                  {entryToDelete.entryDate}) from {monthLabel}.
+                </p>
+              </div>
+            </div>
+            <div className="bg-slate-50 border border-slate-200/80 rounded-2xl px-3.5 py-2.5 flex items-center justify-between text-xs">
+              <span className="font-semibold text-slate-700">{entryToDelete.label}</span>
+              <span className="font-extrabold text-slate-900 tabular-nums">
+                ₹{entryToDelete.amount.toFixed(0)}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setEntryToDelete(null)}
+                className="flex-1 py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const id = entryToDelete.id;
+                  setEntryToDelete(null);
+                  await handleDeleteEntry(id);
+                }}
+                className="flex-1 py-2.5 px-4 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-bold text-xs rounded-xl shadow-xs transition-all"
+              >
+                Delete Entry
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toastMsg && (
         <UndoToast message={toastMsg} onDismiss={() => setToastMsg(null)} durationSeconds={4} />

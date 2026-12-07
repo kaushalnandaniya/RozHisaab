@@ -31,15 +31,16 @@ async function callGeminiJSON(prompt: string, apiKey: string): Promise<Record<st
   return JSON.parse(rawText);
 }
 
-export async function parseHouseholdWithAI(transcript: string): Promise<ParseResult> {
+export async function parseHouseholdWithAI(transcript: string, intentHint?: string): Promise<ParseResult> {
   const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY;
   if (!geminiKey) {
-    const result = parseHouseholdTranscript(transcript);
+    const result = parseHouseholdTranscript(transcript, intentHint);
     result.keyMissingNotice = 'Using offline household rule-based parser. Add GEMINI_API_KEY for LLM parsing.';
     return result;
   }
 
   const prompt = `You are RozHisaab Ghar Ka Hisaab, a voice assistant strictly for Indian households logging doorstep services (milk, 20L water cans + empty jars, presswala/laundry, maid, tiffin, newspaper).
+${intentHint ? `Active user tab intent hint: "${intentHint}". Use this as contextual tie-breaker if ambiguous.` : ''}
 
 ALLOWED INTENTS (STRICTLY ONLY THESE 4):
 1. "log_entry": Daily household doorstep items received, skipped, empty jars returned, maid leaves, or cash advances.
@@ -66,7 +67,7 @@ Respond strictly with JSON:
     const parsed = await callGeminiJSON(prompt, geminiKey);
     const intent = parsed.intent as UserIntent;
     if (!intent || !isIntentAllowed(intent, 'household')) {
-      return parseHouseholdTranscript(transcript);
+      return parseHouseholdTranscript(transcript, intentHint);
     }
 
     const hasPayload =
@@ -88,21 +89,26 @@ Respond strictly with JSON:
     };
   } catch (error) {
     console.warn('Gemini household parser failed, falling back to offline engine:', error);
-    const fallback = parseHouseholdTranscript(transcript);
+    const fallback = parseHouseholdTranscript(transcript, intentHint);
     fallback.keyMissingNotice = 'Gemini query failed. Fell back to offline household parser.';
     return fallback;
   }
 }
 
-export async function parseVendorWithAI(transcript: string, defaultUnit: string = 'litres'): Promise<ParseResult> {
+export async function parseVendorWithAI(
+  transcript: string,
+  defaultUnit: string = 'litres',
+  intentHint?: string
+): Promise<ParseResult> {
   const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY;
   if (!geminiKey) {
-    const result = parseVendorTranscript(transcript, defaultUnit);
+    const result = parseVendorTranscript(transcript, defaultUnit, intentHint);
     result.keyMissingNotice = 'Using offline vendor rule-based parser. Add GEMINI_API_KEY for LLM parsing.';
     return result;
   }
 
   const prompt = `You are RozHisaab Vyapari Console, a voice assistant strictly for local Indian delivery vendors (milkman, water supplier, presswala, tiffin service) managing an apartment delivery route.
+${intentHint ? `Active user tab intent hint: "${intentHint}". Use this as contextual tie-breaker if ambiguous.` : ''}
 
 ALLOWED INTENTS (STRICTLY ONLY THESE 4):
 1. "add_customer": Registering a flat/resident on the active delivery route.
@@ -129,7 +135,7 @@ Respond strictly with JSON:
     const parsed = await callGeminiJSON(prompt, geminiKey);
     const intent = parsed.intent as UserIntent;
     if (!intent || !isIntentAllowed(intent, 'vendor')) {
-      return parseVendorTranscript(transcript, defaultUnit);
+      return parseVendorTranscript(transcript, defaultUnit, intentHint);
     }
 
     const hasPayload =
@@ -152,7 +158,7 @@ Respond strictly with JSON:
     };
   } catch (error) {
     console.warn('Gemini vendor parser failed, falling back to offline engine:', error);
-    const fallback = parseVendorTranscript(transcript, defaultUnit);
+    const fallback = parseVendorTranscript(transcript, defaultUnit, intentHint);
     fallback.keyMissingNotice = 'Gemini query failed. Fell back to offline vendor parser.';
     return fallback;
   }
@@ -161,9 +167,10 @@ Respond strictly with JSON:
 export async function parseTranscript(
   transcript: string,
   role: Persona = 'household',
-  defaultVendorUnit: string = 'litres'
+  defaultVendorUnit: string = 'litres',
+  intentHint?: string
 ): Promise<ParseResult> {
   return normalizePersona(role) === 'vendor'
-    ? parseVendorWithAI(transcript, defaultVendorUnit)
-    : parseHouseholdWithAI(transcript);
+    ? parseVendorWithAI(transcript, defaultVendorUnit, intentHint)
+    : parseHouseholdWithAI(transcript, intentHint);
 }

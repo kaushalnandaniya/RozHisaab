@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { DEFAULT_HOUSEHOLD_VENDORS, getActiveHousehold } from '@/lib/db/context';
+import { DEFAULT_HOUSEHOLD_VENDORS, getActiveHousehold, getErrorStatus } from '@/lib/db/context';
 
 /**
  * 2-Sided Opt-In Delivery Confirmations (`/api/household/confirmations`).
@@ -72,7 +72,7 @@ export async function GET(req: NextRequest) {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to load vendor confirmations';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }
 
@@ -219,6 +219,6 @@ export async function POST(req: NextRequest) {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to process delivery confirmation';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }

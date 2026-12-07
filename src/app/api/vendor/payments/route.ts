@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getActiveVendorContext } from '@/lib/db/context';
+import { getActiveVendorContext, getErrorStatus } from '@/lib/db/context';
 import { computeCustomerBalance } from '@/lib/ledger/calculator';
 
 /**
@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to record payment';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }
 
@@ -77,6 +77,6 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ success: true, deletedId: id });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to delete payment';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getActiveVendorContext, getWorkspaceSession } from '@/lib/db/context';
+import { getActiveVendorContext, getErrorStatus, getWorkspaceSession } from '@/lib/db/context';
 import { tradeMeta } from '@/lib/persona';
 
 export async function GET() {
@@ -32,7 +32,7 @@ export async function GET() {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to load vendor profile';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }
 
@@ -157,6 +157,6 @@ export async function PUT(req: NextRequest) {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to update vendor profile';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }

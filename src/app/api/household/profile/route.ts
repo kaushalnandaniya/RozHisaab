@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { DEFAULT_HOUSEHOLD_VENDORS, getActiveHousehold, getWorkspaceSession } from '@/lib/db/context';
+import { DEFAULT_HOUSEHOLD_VENDORS, getActiveHousehold, getErrorStatus, getWorkspaceSession } from '@/lib/db/context';
 
 export async function GET() {
   try {
@@ -17,7 +17,7 @@ export async function GET() {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to fetch household profile';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }
 
@@ -170,6 +170,6 @@ export async function PUT(req: NextRequest) {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to update household profile';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }

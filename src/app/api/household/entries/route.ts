@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { prisma } from '@/lib/prisma';
-import { getActiveHousehold } from '@/lib/db/context';
+import { getActiveHousehold, getErrorStatus } from '@/lib/db/context';
 import { isValidISODate, isValidMonth, monthRange, shiftISODate, todayISO } from '@/lib/dates';
 
 function computeWaterJarDelta(
@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ entries });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to fetch entries';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }
 
@@ -239,7 +239,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true, entry });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to create entry';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }
 
@@ -371,7 +371,7 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ success: true, entry: updated });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to update entry';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }
 
@@ -431,6 +431,6 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ success: true, deletedId: deletedIds[0] || null, deletedIds });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to delete entry';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getActiveVendorContext } from '@/lib/db/context';
+import { getActiveVendorContext, getErrorStatus } from '@/lib/db/context';
 import { computeCustomerBalance } from '@/lib/ledger/calculator';
 import { normalizeFlat } from '@/lib/customer-match';
 import { isValidISODate } from '@/lib/dates';
@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to fetch customers';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }
 
@@ -112,7 +112,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true, customer: formatEnrichedCustomer(customer) });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to create customer';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }
 
@@ -316,7 +316,7 @@ export async function PUT(req: NextRequest) {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to update customer';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }
 
@@ -335,6 +335,6 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ success: true, message: 'Customer deleted from route' });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to delete customer';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }

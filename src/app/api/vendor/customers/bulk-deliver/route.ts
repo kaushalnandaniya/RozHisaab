@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { prisma } from '@/lib/prisma';
-import { getActiveVendorContext } from '@/lib/db/context';
+import { getActiveVendorContext, getErrorStatus } from '@/lib/db/context';
 import { computeCustomerBalance } from '@/lib/ledger/calculator';
 import { isValidISODate, todayISO } from '@/lib/dates';
 
@@ -101,6 +101,6 @@ export async function POST(req: NextRequest) {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to bulk deliver route';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: getErrorStatus(error) });
   }
 }

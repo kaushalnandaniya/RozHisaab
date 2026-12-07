@@ -32,16 +32,61 @@ function generateUniqueSyncCode(prefix: string = 'HOME'): string {
   return `${clean}-${suffix}`;
 }
 
+export class WorkspaceForbiddenError extends Error {
+  status = 403;
+  constructor(message: string) {
+    super(message);
+    this.name = 'WorkspaceForbiddenError';
+  }
+}
+
+export function getErrorStatus(error: unknown, defaultStatus: number = 500): number {
+  if (error instanceof WorkspaceForbiddenError) return 403;
+  if (typeof error === 'object' && error !== null && 'status' in error) {
+    const s = (error as { status?: unknown }).status;
+    if (typeof s === 'number') return s;
+  }
+  return defaultStatus;
+}
+
 /**
- * Provisions a fresh isolated Household + VendorBusiness + WorkspaceSession
- * for a newly registered Account.
+ * Provisions a fresh, strictly isolated single-persona WorkspaceSession
+ * for a newly registered Account (ONLY Household OR ONLY VendorBusiness).
  */
 export async function provisionAccountWorkspace(
   account: { id: string; displayName: string },
   startingPersona: Persona = 'household'
 ) {
-  const syncCode = generateUniqueSyncCode(account.displayName);
+  const persona = normalizePersona(startingPersona);
 
+  if (persona === 'vendor') {
+    const business = await prisma.vendorBusiness.create({
+      data: {
+        businessName: `${account.displayName} Dairy`,
+        category: 'milk',
+        defaultUnit: 'litres',
+        unitRate: 68,
+        upiPhone: '9876543210',
+        routes: {
+          create: { name: 'Main Delivery Route', isActive: true },
+        },
+      },
+      include: { routes: true },
+    });
+
+    return prisma.workspaceSession.create({
+      data: {
+        accountId: account.id,
+        activePersona: 'vendor',
+        activeHouseholdId: null,
+        activeVendorBizId: business.id,
+        activeRouteId: business.routes[0]?.id ?? null,
+        language: 'hi',
+      },
+    });
+  }
+
+  const syncCode = generateUniqueSyncCode(account.displayName);
   const household = await prisma.household.create({
     data: {
       name: `${account.displayName}'s Household`,
@@ -63,27 +108,13 @@ export async function provisionAccountWorkspace(
     },
   });
 
-  const business = await prisma.vendorBusiness.create({
-    data: {
-      businessName: `${account.displayName} Dairy`,
-      category: 'milk',
-      defaultUnit: 'litres',
-      unitRate: 68,
-      upiPhone: '9876543210',
-      routes: {
-        create: { name: 'Main Delivery Route', isActive: true },
-      },
-    },
-    include: { routes: true },
-  });
-
   return prisma.workspaceSession.create({
     data: {
       accountId: account.id,
-      activePersona: normalizePersona(startingPersona),
+      activePersona: 'household',
       activeHouseholdId: household.id,
-      activeVendorBizId: business.id,
-      activeRouteId: business.routes[0]?.id ?? null,
+      activeVendorBizId: null,
+      activeRouteId: null,
       language: 'hi',
     },
   });
@@ -139,6 +170,11 @@ export async function getWorkspaceSession() {
  */
 export async function getActiveHousehold() {
   const session = await getWorkspaceSession();
+  if (session.activePersona !== 'household') {
+    throw new WorkspaceForbiddenError(
+      'Household workspace is strictly isolated from Vendor sessions.'
+    );
+  }
 
   let household = session.activeHouseholdId
     ? await prisma.household.findUnique({
@@ -208,6 +244,11 @@ export async function getActiveHousehold() {
  */
 export async function getActiveVendorContext(requestedRouteId?: string | null) {
   const session = await getWorkspaceSession();
+  if (session.activePersona !== 'vendor') {
+    throw new WorkspaceForbiddenError(
+      'Vendor workspace is strictly isolated from Household sessions.'
+    );
+  }
 
   let business = session.activeVendorBizId
     ? await prisma.vendorBusiness.findUnique({

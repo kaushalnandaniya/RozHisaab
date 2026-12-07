@@ -1,6 +1,7 @@
 import React from 'react';
 import { redirect } from 'next/navigation';
 import { hasWorkspaceAccess } from '@/lib/auth';
+import { getWorkspaceSession } from '@/lib/db/context';
 import { VendorProvider } from '@/components/vendor/VendorContext';
 import VendorNavbar from '@/components/vendor/VendorNavbar';
 import DemoModeBanner from '@/components/DemoModeBanner';
@@ -11,6 +12,11 @@ export default async function VendorLayout({ children }: { children: React.React
   const access = await hasWorkspaceAccess();
   if (!access.allowed) {
     redirect('/login?next=/vendor');
+  }
+
+  const session = await getWorkspaceSession();
+  if (session.activePersona !== 'vendor') {
+    redirect('/household');
   }
 
   return (

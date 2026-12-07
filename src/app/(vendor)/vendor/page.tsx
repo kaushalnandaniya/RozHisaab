@@ -122,7 +122,7 @@ export default function VendorHomePage() {
     };
   }, [syncOfflineQueue, fetchCustomers]);
 
-  const handleTranscript = async (transcript: string) => {
+  const handleTranscript = async (transcript: string, intentHint?: string) => {
     if (!transcript.trim()) return;
     setIsProcessing(true);
     setVendorBatchNotice(null);
@@ -132,6 +132,7 @@ export default function VendorHomePage() {
 
     const payload = {
       transcript,
+      intentHint,
       date: selectedDate,
       routeId: activeRoute.id || undefined,
     };
