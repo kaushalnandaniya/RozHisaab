@@ -303,9 +303,12 @@ async function runLiveApiChecks(baseUrl: string) {
       if (repRes.data.batchId) {
         await json(`/api/household/entries?batchId=${encodeURIComponent(repRes.data.batchId)}`, { method: 'DELETE' });
       }
-      await json(`/api/household/entries?id=${editEntryId}`, { method: 'DELETE' });
+      const delIdsRes = await json(`/api/household/entries?ids=${encodeURIComponent(editEntryId)}`, { method: 'DELETE' });
       const jarsBack = (await json('/api/household/vendors')).data.vendors.find((v: any) => v.id === initWater.id)?.jarDepositBalance;
-      assert(jarsBack === startJars, 'Deleting edited & repeated water entries restores exact startJars');
+      assert(
+        delIdsRes.status === 200 && delIdsRes.data.deletedIds?.includes(editEntryId) && jarsBack === startJars,
+        'DELETE /api/household/entries?ids=... restores exact startJars for calendar day replacement'
+      );
     }
 
     // 3.3 Household settlement payment recording

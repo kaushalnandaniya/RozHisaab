@@ -16,12 +16,14 @@ import {
   TrendingUp,
   Check,
   PieChart,
-  Search
+  Search,
+  Calendar
 } from 'lucide-react';
 import { formatMonthLabel, monthOf, shiftMonth, todayISO } from '@/lib/dates';
 import { formatQty } from '@/lib/persona';
 import EntryEditorModal, { EditableEntry } from '@/components/EntryEditorModal';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import HouseholdVendorCalendarModal from '@/components/HouseholdVendorCalendarModal';
 import UndoToast from '@/components/UndoToast';
 import { playSuccessChime, playUndoChime } from '@/lib/chime';
 
@@ -64,6 +66,7 @@ export default function HouseholdLedgerPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [editingEntry, setEditingEntry] = useState<EditableEntry | null>(null);
+  const [calendarVendor, setCalendarVendor] = useState<VendorWithLedger | null>(null);
   const [entryToDelete, setEntryToDelete] = useState<{
     id: string;
     vendorName: string;
@@ -706,13 +709,23 @@ export default function HouseholdLedgerPage() {
               </div>
             </div>
 
-            <Link
-              href={`/household/settle?vendorId=${vendor.id}&month=${activeMonth}`}
-              className="w-full py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-blue-600 text-slate-800 hover:text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
-            >
-              <span>Settle &amp; Share Bill</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCalendarVendor(vendor)}
+                className="flex-1 py-2.5 px-3 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                <span>Visit Calendar</span>
+              </button>
+              <Link
+                href={`/household/settle?vendorId=${vendor.id}&month=${activeMonth}`}
+                className="flex-1 py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-blue-600 text-slate-800 hover:text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <span>Settle Bill</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
           </div>
         ))}
       </div>
@@ -726,6 +739,18 @@ export default function HouseholdLedgerPage() {
         onClose={() => setEditingEntry(null)}
         onSave={handleSaveEditedEntry}
       />
+
+      {calendarVendor && (
+        <HouseholdVendorCalendarModal
+          vendor={calendarVendor}
+          householdName={household.name}
+          activeMemberName={activeMember.name}
+          initialMonth={activeMonth}
+          isOpen={Boolean(calendarVendor)}
+          onClose={() => setCalendarVendor(null)}
+          onDataChanged={() => fetchVendors(activeMonth)}
+        />
+      )}
 
       <ConfirmDialog
         isOpen={Boolean(entryToDelete)}

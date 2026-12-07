@@ -501,6 +501,7 @@ export default function HouseholdHomePage() {
 
       <HouseholdDashboard
         activeMember={activeMember.name}
+        householdName={household.name}
         householdCode={household.syncCode}
         entries={entries}
         vendors={vendors}
@@ -532,6 +533,9 @@ export default function HouseholdHomePage() {
           setEditorOpen(true);
         }}
         onOpenOnboarding={() => router.push('/household/settings')}
+        onDataChanged={async () => {
+          await Promise.all([fetchEntries(selectedDate), fetchVendors()]);
+        }}
       />
 
       <EntryEditorModal

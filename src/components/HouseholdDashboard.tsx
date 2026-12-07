@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import MicButton from '@/components/MicButton';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import HouseholdVendorCalendarModal from '@/components/HouseholdVendorCalendarModal';
 import {
   Sparkles,
   Trash2,
@@ -23,7 +24,7 @@ import {
   Mic
 } from 'lucide-react';
 import { formatDayLabel, shiftISODate, todayISO } from '@/lib/dates';
-import { formatQty, formatCategoryLabel } from '@/lib/persona';
+import { formatQty } from '@/lib/persona';
 
 interface Entry {
   id: string;
@@ -51,6 +52,7 @@ interface Vendor {
   unit: string;
   unitRate: number;
   icon?: string;
+  vendorPhone?: string | null;
   jarDepositBalance?: number;
 }
 
@@ -81,6 +83,7 @@ export interface HouseholdQuickLogPayload {
 
 interface HouseholdDashboardProps {
   activeMember: string;
+  householdName?: string;
   householdCode: string;
   entries: Entry[];
   vendors: Vendor[];
@@ -104,10 +107,12 @@ interface HouseholdDashboardProps {
   onConfirmDecision?: (deliveryId: string, decision: 'confirm' | 'dispute', disputeNote?: string) => Promise<void>;
   onOpenManualModal: (preselectVendorId?: string) => void;
   onOpenOnboarding: () => void;
+  onDataChanged?: () => Promise<void> | void;
 }
 
 export default function HouseholdDashboard({
   activeMember,
+  householdName = 'Household',
   householdCode,
   entries,
   vendors,
@@ -130,10 +135,12 @@ export default function HouseholdDashboard({
   onDeleteEntry,
   onConfirmDecision,
   onOpenManualModal,
+  onDataChanged,
 }: HouseholdDashboardProps) {
   const [disputeTargetId, setDisputeTargetId] = useState<string | null>(null);
   const [disputeReason, setDisputeReason] = useState('');
   const [entryToDelete, setEntryToDelete] = useState<Entry | null>(null);
+  const [calendarVendor, setCalendarVendor] = useState<Vendor | null>(null);
   const [showFloatingMic, setShowFloatingMic] = useState(false);
 
   useEffect(() => {
@@ -401,7 +408,7 @@ export default function HouseholdDashboard({
               </div>
 
               <div className="space-y-2.5">
-                {vendors.slice(0, 5).map((v) => {
+                {vendors.map((v) => {
                   const actions = getQuickActionsForVendor(v);
                   const busy = quickLogBusyId === v.id;
                   return (
@@ -441,6 +448,15 @@ export default function HouseholdDashboard({
                             {act.label}
                           </button>
                         ))}
+                        <button
+                          type="button"
+                          onClick={() => setCalendarVendor(v)}
+                          className="p-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80 transition-colors"
+                          title={`Monthly visit calendar for ${v.displayName}`}
+                          aria-label={`Visit calendar for ${v.displayName}`}
+                        >
+                          <Calendar className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
                   );
@@ -777,6 +793,18 @@ export default function HouseholdDashboard({
           onDeleteEntry(id);
         }}
       />
+
+      {calendarVendor && (
+        <HouseholdVendorCalendarModal
+          vendor={calendarVendor}
+          householdName={householdName}
+          activeMemberName={activeMember}
+          initialMonth={selectedDate.slice(0, 7)}
+          isOpen={Boolean(calendarVendor)}
+          onClose={() => setCalendarVendor(null)}
+          onDataChanged={onDataChanged}
+        />
+      )}
 
       {showFloatingMic && (
         <button
