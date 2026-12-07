@@ -30,7 +30,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="hi" className="h-full antialiased">
-      <body className="min-h-full bg-slate-100 flex flex-col font-sans">
+      <body className="min-h-full bg-[#f6f8fb] text-slate-900 flex flex-col font-sans selection:bg-blue-100 selection:text-blue-900">
         <PwaRegistrar />
         {children}
       </body>

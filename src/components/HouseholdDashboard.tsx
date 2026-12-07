@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import MicButton from '@/components/MicButton';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import {
   Sparkles,
   Trash2,
@@ -18,10 +19,11 @@ import {
   Zap,
   Calendar,
   Pencil,
-  CopyCheck
+  CopyCheck,
+  Mic
 } from 'lucide-react';
 import { formatDayLabel, shiftISODate, todayISO } from '@/lib/dates';
-import { formatQty } from '@/lib/persona';
+import { formatQty, formatCategoryLabel } from '@/lib/persona';
 
 interface Entry {
   id: string;
@@ -132,6 +134,13 @@ export default function HouseholdDashboard({
   const [disputeTargetId, setDisputeTargetId] = useState<string | null>(null);
   const [disputeReason, setDisputeReason] = useState('');
   const [entryToDelete, setEntryToDelete] = useState<Entry | null>(null);
+  const [showFloatingMic, setShowFloatingMic] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setShowFloatingMic(window.scrollY > 360);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const today = todayISO();
   const yesterday = shiftISODate(today, -1);
@@ -270,7 +279,7 @@ export default function HouseholdDashboard({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <Link
           href="/household/ledger"
-          className="bg-white hover:border-blue-300 border border-slate-200/90 rounded-2xl p-4 shadow-2xs transition-all group flex items-center justify-between"
+          className="surface-card hover:border-blue-300 rounded-2xl p-4 transition-all group flex items-center justify-between"
         >
           <div>
             <span className="text-xs font-semibold text-slate-500 block">{dateHeading}&apos;s Spend</span>
@@ -287,7 +296,7 @@ export default function HouseholdDashboard({
           </span>
         </Link>
 
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between gap-2">
+        <div className="surface-card rounded-2xl p-4 flex items-center justify-between gap-2">
           <div>
             <span className="text-xs font-semibold text-slate-500 block">Empty Water Jars</span>
             <div className="text-2xl font-extrabold text-cyan-700 tabular-nums flex items-center gap-1.5 mt-0.5">
@@ -318,7 +327,7 @@ export default function HouseholdDashboard({
 
         <Link
           href="/household/settle"
-          className="bg-blue-600 hover:bg-blue-700 text-white rounded-2xl p-4 shadow-sm shadow-blue-600/15 transition-all group flex items-center justify-between"
+          className="bg-gradient-to-br from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-2xl p-4 shadow-md shadow-blue-600/20 transition-all group flex items-center justify-between"
         >
           <div>
             <span className="text-xs font-semibold text-blue-100 block">Monthly Settlement</span>
@@ -332,9 +341,9 @@ export default function HouseholdDashboard({
       {/* Main 2-Column Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* LEFT COLUMN: Voice Station + 1-Tap Quick Log */}
-        <div className="lg:col-span-5 space-y-5 lg:sticky lg:top-20">
+        <div id="household-voice-station" className="lg:col-span-5 space-y-5 lg:sticky lg:top-20 scroll-mt-20">
           {/* Voice & Typed Command Card */}
-          <div className="bg-white border border-slate-200/90 rounded-3xl p-5 shadow-2xs">
+          <div className="surface-card rounded-3xl p-5">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div>
                 <h2 className="text-sm font-extrabold text-slate-900">Voice &amp; Smart Input</h2>
@@ -376,7 +385,7 @@ export default function HouseholdDashboard({
 
           {/* 1-Tap Quick Doorstep Actions */}
           {vendors.length > 0 && onQuickLog && (
-            <div className="bg-white border border-slate-200/90 rounded-3xl p-5 shadow-2xs space-y-3.5">
+            <div className="surface-card rounded-3xl p-5 space-y-3.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Zap className="w-4 h-4 text-blue-600" />
@@ -567,7 +576,7 @@ export default function HouseholdDashboard({
           )}
 
           {/* Daily Entries Feed */}
-          <div className="bg-white border border-slate-200/90 rounded-3xl p-5 shadow-2xs space-y-4">
+          <div className="surface-card rounded-3xl p-5 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-extrabold text-slate-900">
@@ -739,66 +748,45 @@ export default function HouseholdDashboard({
         </div>
       </div>
 
-      {/* Entry Deletion Confirmation Modal */}
-      {entryToDelete && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setEntryToDelete(null);
-          }}
+      <ConfirmDialog
+        isOpen={Boolean(entryToDelete)}
+        title="Delete This Entry?"
+        description={
+          entryToDelete
+            ? `Remove ${entryToDelete.vendor.displayName} (${formatDayLabel(entryToDelete.entryDate)}) from your doorstep ledger.`
+            : ''
+        }
+        summaryLeft={
+          entryToDelete
+            ? entryToDelete.action === 'absent'
+              ? 'Leave (Chhutti)'
+              : entryToDelete.action === 'skipped'
+              ? 'Skipped'
+              : entryToDelete.action === 'advance'
+              ? 'Cash Advance'
+              : `${formatQty(entryToDelete.quantity)} ${entryToDelete.unit}`
+            : ''
+        }
+        summaryRight={entryToDelete ? `₹${entryToDelete.amountCalculated.toFixed(0)}` : ''}
+        confirmLabel="Delete Entry"
+        onCancel={() => setEntryToDelete(null)}
+        onConfirm={() => {
+          if (!entryToDelete) return;
+          const id = entryToDelete.id;
+          setEntryToDelete(null);
+          onDeleteEntry(id);
+        }}
+      />
+
+      {showFloatingMic && (
+        <button
+          type="button"
+          onClick={() => document.getElementById('household-voice-station')?.scrollIntoView({ behavior: 'smooth' })}
+          className="lg:hidden fixed bottom-20 right-4 z-30 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-extrabold shadow-lg shadow-blue-600/30 active:scale-95 transition-transform animate-slide-up print:hidden"
         >
-          <div className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center flex-shrink-0">
-                <Trash2 className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-base font-extrabold text-slate-900">Delete This Entry?</h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  Remove{' '}
-                  <strong className="text-slate-800">{entryToDelete.vendor.displayName}</strong> (
-                  {formatDayLabel(entryToDelete.entryDate)}) from your doorstep ledger.
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-slate-50 border border-slate-200/80 rounded-2xl px-3.5 py-2.5 flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-700">
-                {entryToDelete.action === 'absent'
-                  ? 'Leave (Chhutti)'
-                  : entryToDelete.action === 'skipped'
-                  ? 'Skipped'
-                  : entryToDelete.action === 'advance'
-                  ? 'Cash Advance'
-                  : `${formatQty(entryToDelete.quantity)} ${entryToDelete.unit}`}
-              </span>
-              <span className="font-extrabold text-slate-900 tabular-nums">
-                ₹{entryToDelete.amountCalculated.toFixed(0)}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setEntryToDelete(null)}
-                className="flex-1 py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const id = entryToDelete.id;
-                  setEntryToDelete(null);
-                  onDeleteEntry(id);
-                }}
-                className="flex-1 py-2.5 px-4 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-bold text-xs rounded-xl shadow-xs transition-all"
-              >
-                Delete Entry
-              </button>
-            </div>
-          </div>
-        </div>
+          <Mic className="w-4 h-4" />
+          <span>Voice Log</span>
+        </button>
       )}
     </div>
   );

@@ -21,7 +21,8 @@ import {
   Pencil,
   Check,
   Wallet,
-  RotateCcw
+  RotateCcw,
+  Mic
 } from 'lucide-react';
 import { playSuccessChime, playUndoChime, playWarningChime } from '@/lib/chime';
 import confetti from 'canvas-confetti';
@@ -131,6 +132,13 @@ export default function VendorDashboard({
   const [newQty, setNewQty] = useState('1.5');
   const [newSyncCode, setNewSyncCode] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
+  const [showFloatingMic, setShowFloatingMic] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setShowFloatingMic(window.scrollY > 360);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   useEffect(() => {
     if (addFlatSignal > 0) {
@@ -560,7 +568,7 @@ export default function VendorDashboard({
 
       {/* 4 Clean KPI Cards + Route Progress */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs">
+        <div className="surface-card rounded-2xl p-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">Round Progress</span>
             <span className="text-xs font-extrabold text-emerald-700 tabular-nums">{completionPct}%</span>
@@ -576,7 +584,7 @@ export default function VendorDashboard({
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs">
+        <div className="surface-card rounded-2xl p-4">
           <span className="text-xs font-semibold text-slate-500 block">Remaining ({dateHeading})</span>
           <span className="text-2xl font-extrabold text-slate-900 tabular-nums mt-0.5 block">
             {remainingCount}
@@ -584,7 +592,7 @@ export default function VendorDashboard({
           <span className="text-[11px] text-slate-400 font-medium">Not logged yet</span>
         </div>
 
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs">
+        <div className="surface-card rounded-2xl p-4">
           <span className="text-xs font-semibold text-slate-500 block">On Leave (Chhutti)</span>
           <span className="text-2xl font-extrabold text-amber-600 tabular-nums mt-0.5 block">
             {absentFlatsCount}
@@ -594,7 +602,7 @@ export default function VendorDashboard({
 
         <Link
           href="/vendor/invoices"
-          className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl p-4 shadow-sm shadow-emerald-600/15 transition-all flex flex-col justify-between"
+          className="bg-gradient-to-br from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-2xl p-4 shadow-md shadow-emerald-600/20 transition-all flex flex-col justify-between"
         >
           <span className="text-xs font-semibold text-emerald-100">Total Vasooli Due</span>
           <div className="text-2xl font-extrabold tabular-nums flex items-center mt-0.5">
@@ -608,8 +616,8 @@ export default function VendorDashboard({
       {/* Main 2-Column Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* LEFT COLUMN: Clean Voice Route Station */}
-        <div className="lg:col-span-5 space-y-4 lg:sticky lg:top-20">
-          <div className="bg-white border border-slate-200/90 rounded-3xl p-5 shadow-2xs">
+        <div id="vendor-voice-station" className="lg:col-span-5 space-y-4 lg:sticky lg:top-20 scroll-mt-20">
+          <div className="surface-card rounded-3xl p-5">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div>
                 <h2 className="text-sm font-extrabold text-slate-900">Voice Route Log</h2>
@@ -675,7 +683,7 @@ export default function VendorDashboard({
         {/* RIGHT COLUMN: Searchable, Filterable Route Run Sheet */}
         <div className="lg:col-span-7 space-y-4">
           {/* Date + Search Controls */}
-          <div className="bg-white border border-slate-200/90 rounded-3xl p-4 shadow-2xs space-y-3">
+          <div className="surface-card rounded-3xl p-4 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               {/* Date Navigator */}
               <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/70 self-start">
@@ -814,15 +822,15 @@ export default function VendorDashboard({
                 return (
                   <div
                     key={c.id}
-                    className={`bg-white border rounded-2xl p-4 shadow-2xs transition-all space-y-3 ${
+                    className={`surface-card rounded-2xl p-4 transition-all space-y-3 ${
                       agg?.confirmationStatus === 'disputed'
-                        ? 'border-rose-300 bg-rose-50/20'
+                        ? '!border-rose-300 bg-rose-50/20'
                         : agg && !agg.isAbsent
-                        ? 'border-emerald-200/90'
-                        : 'border-slate-200/90'
+                        ? '!border-emerald-200'
+                        : ''
                     }`}
                   >
-                    {/* Top Row: Flat Identity + Balance */}
+                    {/* Zone 1: Flat Identity + Single Status Badge + Prominent Balance */}
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -833,7 +841,7 @@ export default function VendorDashboard({
                             {c.customerName}
                           </span>
 
-                          {agg && (
+                          {agg ? (
                             <span
                               className={`text-[11px] font-bold px-2 py-0.5 rounded-lg ${
                                 agg.isAbsent
@@ -845,30 +853,14 @@ export default function VendorDashboard({
                             >
                               {agg.isAbsent
                                 ? 'Chhutti'
-                                : `✓ ${formatQty(agg.totalQty)} ${trade.short}${agg.isExtra ? ' (Extra)' : ''}`}
+                                : `✓ ${formatQty(agg.totalQty)} ${trade.short}${agg.isExtra ? ' Extra' : ''}`}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-500">
+                              Remaining
                             </span>
                           )}
 
-                          {c.linkedHouseholdCode && (
-                            <span
-                              className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 inline-flex items-center gap-1"
-                              title="Linked to Household Sync Code"
-                            >
-                              <Link2 className="w-3 h-3" />
-                              {c.linkedHouseholdCode}
-                            </span>
-                          )}
-
-                          {agg?.confirmationStatus === 'pending' && (
-                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
-                              ⏳ Pending
-                            </span>
-                          )}
-                          {agg?.confirmationStatus === 'confirmed' && (
-                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800">
-                              ✓ Confirmed
-                            </span>
-                          )}
                           {agg?.confirmationStatus === 'disputed' && (
                             <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-rose-100 text-rose-800 inline-flex items-center gap-1">
                               <AlertTriangle className="w-3 h-3" />
@@ -877,13 +869,29 @@ export default function VendorDashboard({
                           )}
                         </div>
 
-                        <p className="text-xs text-slate-500">
-                          Regular:{' '}
-                          <strong className="text-slate-700">
-                            {c.dailyQuantity > 0 ? `${formatQty(c.dailyQuantity)} ${trade.short}/day` : 'On demand'}
-                          </strong>
-                          {c.phone ? ` • ${c.phone}` : ''}
-                        </p>
+                        <div className="flex items-center gap-2 flex-wrap text-xs text-slate-500">
+                          <span>
+                            Regular:{' '}
+                            <strong className="text-slate-700">
+                              {c.dailyQuantity > 0 ? `${formatQty(c.dailyQuantity)} ${trade.short}/day` : 'On demand'}
+                            </strong>
+                          </span>
+                          {c.phone && <span className="text-slate-400">• {c.phone}</span>}
+                          {c.linkedHouseholdCode && (
+                            <span
+                              className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-blue-700"
+                              title="Linked to Household Sync Code"
+                            >
+                              • <Link2 className="w-3 h-3" /> {c.linkedHouseholdCode}
+                              {agg?.confirmationStatus === 'pending' && (
+                                <span className="font-sans text-amber-700">(Awaiting)</span>
+                              )}
+                              {agg?.confirmationStatus === 'confirmed' && (
+                                <span className="font-sans text-emerald-700">(Verified ✓)</span>
+                              )}
+                            </span>
+                          )}
+                        </div>
 
                         {agg?.confirmationStatus === 'disputed' && agg.disputeNote && (
                           <p className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-2.5 py-1.5 inline-block">
@@ -899,13 +907,13 @@ export default function VendorDashboard({
                             c.pendingBalance > 0 ? 'text-emerald-700' : 'text-slate-400'
                           }`}
                         >
-                          ₹{c.pendingBalance.toFixed(0)}
+                          {c.pendingBalance > 0 ? `₹${c.pendingBalance.toFixed(0)}` : 'Settled'}
                         </span>
                       </div>
                     </div>
 
-                    {/* Bottom Row: Clean 1-Tap Delivery Controls + Utilities */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+                    {/* Zone 2 & 3: Clean Delivery Action Controls + Utility Strip */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-100">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {/* Primary 1-Tap Regular Quantity Button when not yet logged */}
                         {!agg ? (
@@ -966,12 +974,12 @@ export default function VendorDashboard({
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 self-end sm:self-auto">
                         <button
                           type="button"
                           onClick={() => openEditModal(c)}
                           className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 transition-colors"
-                          title="Edit flat & household link"
+                          title="Edit flat, phone & household link"
                           aria-label={`Edit ${c.flatNumber}`}
                         >
                           <Pencil className="w-3.5 h-3.5" />
@@ -984,7 +992,7 @@ export default function VendorDashboard({
                           title="Monthly delivery calendar"
                         >
                           <Calendar className="w-3.5 h-3.5" />
-                          <span className="hidden sm:inline">Calendar</span>
+                          <span>Calendar</span>
                         </button>
 
                         <button
@@ -994,7 +1002,7 @@ export default function VendorDashboard({
                           title="Quick collect payment"
                         >
                           <Wallet className="w-3.5 h-3.5 text-emerald-700" />
-                          <span className="hidden sm:inline">Collect</span>
+                          <span>Collect</span>
                         </button>
 
                         <a
@@ -1002,7 +1010,7 @@ export default function VendorDashboard({
                           target="_blank"
                           rel="noopener noreferrer"
                           className="text-xs font-bold px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1 transition-all"
-                          title="Send bill on WhatsApp"
+                          title={c.phone ? `Send WhatsApp bill to ${c.phone}` : 'Open WhatsApp contact picker with bill'}
                         >
                           <Send className="w-3.5 h-3.5" />
                           <span>Bill</span>
@@ -1036,12 +1044,12 @@ export default function VendorDashboard({
       {/* Quick Collect Payment Modal */}
       {collectingCustomer && (
         <div
-          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setCollectingCustomer(null);
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !collectSaving) setCollectingCustomer(null);
           }}
         >
-          <div className="bg-white w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl border border-slate-200 text-slate-900">
+          <div className="bg-white w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl border border-slate-200 text-slate-900 animate-modal-pop">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div>
                 <h3 className="text-base font-extrabold text-slate-900">
@@ -1172,8 +1180,13 @@ export default function VendorDashboard({
 
       {/* Add Customer Flat Modal */}
       {showAddCustomerModal && (
-        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-slate-200 text-slate-900">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setShowAddCustomerModal(false);
+          }}
+        >
+          <div className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-slate-200 text-slate-900 animate-modal-pop">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base font-extrabold text-slate-900">Add Flat to Route</h3>
               <button
@@ -1265,8 +1278,13 @@ export default function VendorDashboard({
 
       {/* Edit Flat & Household Link Modal */}
       {editingCustomer && (
-        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-slate-200 text-slate-900">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !editSaving) setEditingCustomer(null);
+          }}
+        >
+          <div className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-slate-200 text-slate-900 animate-modal-pop">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base font-extrabold text-slate-900">Edit {editingCustomer.flatNumber}</h3>
               <button
@@ -1348,6 +1366,16 @@ export default function VendorDashboard({
             </form>
           </div>
         </div>
+      )}
+      {showFloatingMic && (
+        <button
+          type="button"
+          onClick={() => document.getElementById('vendor-voice-station')?.scrollIntoView({ behavior: 'smooth' })}
+          className="lg:hidden fixed bottom-20 right-4 z-30 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-xs font-extrabold shadow-lg shadow-emerald-600/30 active:scale-95 transition-transform animate-slide-up print:hidden"
+        >
+          <Mic className="w-4 h-4" />
+          <span>Voice Route</span>
+        </button>
       )}
     </div>
   );

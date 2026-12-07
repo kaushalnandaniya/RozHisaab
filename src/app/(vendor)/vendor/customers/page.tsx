@@ -12,7 +12,8 @@ import {
   ChevronRight,
   Search,
   Calendar,
-  ArrowRight
+  ArrowRight,
+  Send
 } from 'lucide-react';
 import { formatMonthLabel, monthOf, shiftMonth } from '@/lib/dates';
 import { formatQty } from '@/lib/persona';
@@ -286,14 +287,34 @@ export default function VendorCustomersPage() {
         </div>
       </div>
 
-      {loading && <p className="text-xs text-slate-400 font-semibold">Loading route customers...</p>}
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5" aria-label="Loading customers">
+          {[1, 2, 3].map((n) => (
+            <div key={n} className="surface-card rounded-3xl p-5 animate-pulse space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <div className="h-6 w-28 bg-slate-200 rounded-lg" />
+                <div className="h-5 w-14 bg-slate-100 rounded-lg" />
+              </div>
+              <div className="space-y-2">
+                <div className="h-4 bg-slate-100 rounded w-full" />
+                <div className="h-4 bg-slate-100 rounded w-3/4" />
+              </div>
+              <div className="h-9 bg-slate-100 rounded-xl" />
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       {/* Customer Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 ${loading ? 'hidden' : ''}`}>
         {filteredCustomers.map((c) => {
           const stats = getCustomerMonthStats(c);
+          const cleanPhone = c.phone ? c.phone.replace(/[^0-9]/g, '') : '';
+          const formattedPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+          const quickWaText = `🙏 Namaste ${c.customerName},\n*${business.businessName}* (${activeRoute.name} • ${c.flatNumber})\nPending Balance: ₹${c.pendingBalance.toFixed(0)}`;
+          const waHref = `https://wa.me/${formattedPhone}?text=${encodeURIComponent(quickWaText)}`;
           return (
-            <div key={c.id} className="bg-white border border-slate-200/90 rounded-3xl p-5 shadow-2xs flex flex-col justify-between gap-4">
+            <div key={c.id} className="surface-card rounded-3xl p-5 flex flex-col justify-between gap-4">
               <div>
                 <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -356,6 +377,15 @@ export default function VendorCustomersPage() {
                   <span>Collect</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
+                <a
+                  href={waHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl transition-colors"
+                  title={c.phone ? `Send WhatsApp reminder to ${c.phone}` : 'Open WhatsApp reminder'}
+                >
+                  <Send className="w-3.5 h-3.5" />
+                </a>
               </div>
             </div>
           );

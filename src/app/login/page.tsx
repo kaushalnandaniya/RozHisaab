@@ -159,37 +159,39 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/40 to-emerald-50/40 flex items-center justify-center p-4 sm:p-6 lg:p-10">
-      <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-        {/* Left Hero Column (Product Story & Value Props) */}
-        <div className="lg:col-span-6 space-y-6 text-center lg:text-left">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-blue-200/80 shadow-2xs text-xs font-bold text-blue-700">
+    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top_left,_#eff6ff_0%,_#f6f8fb_45%,_#ecfdf5_100%)] flex items-center justify-center p-4 sm:p-6 lg:p-10">
+      <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+        {/* Left Hero Column (Product Story & Isolated Workspace Roles) */}
+        <div className="lg:col-span-6 space-y-5 text-center lg:text-left">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/95 border border-blue-200/80 shadow-2xs text-xs font-bold text-blue-700">
             <Zap className="w-3.5 h-3.5 text-amber-500" />
             <span>Offline Indic Voice Engine · Hindi · Gujarati · Marathi · English</span>
           </div>
 
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             <div className="flex items-center justify-center lg:justify-start gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-emerald-600 text-white flex items-center justify-center text-2xl shadow-lg shadow-blue-500/20 flex-shrink-0">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-emerald-600 text-white flex items-center justify-center text-2xl shadow-lg shadow-blue-500/25 flex-shrink-0">
                 🎙️
               </div>
               <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900">
                 RozHisaab
               </h1>
             </div>
-            <p className="text-base sm:text-lg font-bold text-slate-800 leading-snug">
-              Log daily milk, 20L water cans, presswala &amp; maid leaves in 3 seconds — zero billing disputes at month-end.
-            </p>
-            <p className="text-xs sm:text-sm text-slate-500 leading-relaxed max-w-lg mx-auto lg:mx-0">
-              Built for both Indian households (<strong className="text-slate-700">Ghar Mode</strong>) and local delivery vendors (<strong className="text-slate-700">Vyapari Console</strong>) with event-sourced math, UPI QR bills, and 100% private multi-user accounts.
+            <p className="text-base sm:text-lg font-extrabold text-slate-800 leading-snug">
+              Speak daily milk, 20L water cans, presswala &amp; maid logs in 3 seconds — zero month-end disputes.
             </p>
           </div>
 
-          {/* Live Voice Example Card */}
-          <div className="hidden sm:block bg-white/90 border border-slate-200/90 rounded-2xl p-4 shadow-xs text-left space-y-2.5">
-            <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-blue-600">
-              <Mic className="w-3.5 h-3.5" />
-              <span>Speak Naturally — Parsed in &lt;1ms</span>
+          {/* Live Voice Parse Preview Card */}
+          <div className="hidden sm:block surface-card rounded-2xl p-4 text-left space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-blue-600">
+                <Mic className="w-3.5 h-3.5" />
+                <span>Speak Naturally — Parsed in &lt;1ms</span>
+              </div>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                Works Offline
+              </span>
             </div>
             <p className="text-xs font-semibold text-slate-800 italic">
               &ldquo;Aaj doodh dedh litre liya, 2 water can aaye aur 1 khali jar wapas diya, aur Sunita didi chhutti pe hain.&rdquo;
@@ -207,23 +209,53 @@ export default function LoginPage() {
             </div>
           </div>
 
+          {/* 2 Isolated Workspace Role Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
+            <div className="surface-card rounded-2xl p-3.5 space-y-1.5 border-blue-100">
+              <div className="flex items-center gap-2">
+                <span className="w-7 h-7 rounded-xl bg-blue-600 text-white flex items-center justify-center flex-shrink-0">
+                  <Home className="w-3.5 h-3.5" />
+                </span>
+                <div>
+                  <p className="text-xs font-black text-slate-900">Ghar App</p>
+                  <p className="text-[10px] font-bold text-blue-600 uppercase tracking-wider">For Families</p>
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                Doorstep entries, empty water jars, budget tracking &amp; UPI settlement.
+              </p>
+            </div>
+
+            <div className="surface-card rounded-2xl p-3.5 space-y-1.5 border-emerald-100">
+              <div className="flex items-center gap-2">
+                <span className="w-7 h-7 rounded-xl bg-emerald-600 text-white flex items-center justify-center flex-shrink-0">
+                  <Store className="w-3.5 h-3.5" />
+                </span>
+                <div>
+                  <p className="text-xs font-black text-slate-900">Vyapari App</p>
+                  <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider">For Route Vendors</p>
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                Multi-flat delivery rounds, chhutti calendar &amp; instant WhatsApp bills.
+              </p>
+            </div>
+          </div>
+
           {/* 3 Compact Feature Badges (Desktop) */}
-          <div className="hidden lg:grid grid-cols-3 gap-3 text-left">
-            <div className="bg-white/80 border border-slate-200/80 rounded-2xl p-3 space-y-1">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              <p className="text-xs font-extrabold text-slate-900">2-Sided Sync</p>
-              <p className="text-[11px] text-slate-500">Confirm or dispute vendor logs in 1 tap.</p>
-            </div>
-            <div className="bg-white/80 border border-slate-200/80 rounded-2xl p-3 space-y-1">
-              <QrCode className="w-4 h-4 text-blue-600" />
-              <p className="text-xs font-extrabold text-slate-900">UPI QR &amp; Bills</p>
-              <p className="text-[11px] text-slate-500">Date-wise WhatsApp slips &amp; scannable QR.</p>
-            </div>
-            <div className="bg-white/80 border border-slate-200/80 rounded-2xl p-3 space-y-1">
-              <ShieldCheck className="w-4 h-4 text-indigo-600" />
-              <p className="text-xs font-extrabold text-slate-900">Isolated Data</p>
-              <p className="text-[11px] text-slate-500">Private accounts + optional instant demo.</p>
-            </div>
+          <div className="hidden lg:flex items-center gap-4 text-[11px] font-semibold text-slate-500 pt-1">
+            <span className="inline-flex items-center gap-1">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+              Optional 2-Sided Sync Code
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <QrCode className="w-3.5 h-3.5 text-blue-600" />
+              Verified UPI QR Receipts
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
+              Strict Workspace Isolation
+            </span>
           </div>
         </div>
 

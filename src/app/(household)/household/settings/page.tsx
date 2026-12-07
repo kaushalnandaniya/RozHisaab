@@ -16,6 +16,8 @@ import {
   X
 } from 'lucide-react';
 import { playSuccessChime } from '@/lib/chime';
+import { formatCategoryLabel } from '@/lib/persona';
+import UndoToast from '@/components/UndoToast';
 
 interface Vendor {
   id: string;
@@ -33,8 +35,10 @@ export default function HouseholdSettingsPage() {
 
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [savedId, setSavedId] = useState<string | null>(null);
+  const [dirtyVendorIds, setDirtyVendorIds] = useState<Record<string, boolean>>({});
   const [confirmDeleteVendorId, setConfirmDeleteVendorId] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const [newMemberName, setNewMemberName] = useState('');
   const [syncCodeInput, setSyncCodeInput] = useState(household.syncCode);
@@ -130,6 +134,7 @@ export default function HouseholdSettingsPage() {
 
   const handleVendorFieldChange = (id: string, field: keyof Vendor, value: any) => {
     setVendors((prev) => prev.map((v) => (v.id === id ? { ...v, [field]: value } : v)));
+    setDirtyVendorIds((prev) => ({ ...prev, [id]: true }));
   };
 
   const handleUpdateVendor = async (v: Vendor) => {
@@ -145,7 +150,9 @@ export default function HouseholdSettingsPage() {
       }),
     });
     playSuccessChime();
+    setDirtyVendorIds((prev) => ({ ...prev, [v.id]: false }));
     setSavedId(v.id);
+    setToastMsg(`Saved ${v.displayName} settings.`);
     setTimeout(() => setSavedId(null), 2000);
     await fetchVendors();
   };
@@ -154,6 +161,7 @@ export default function HouseholdSettingsPage() {
     await fetch(`/api/household/vendors?id=${v.id}`, { method: 'DELETE' });
     playSuccessChime();
     setConfirmDeleteVendorId(null);
+    setToastMsg(`Removed ${v.displayName}.`);
     await fetchVendors();
   };
 
@@ -173,6 +181,7 @@ export default function HouseholdSettingsPage() {
       }),
     });
     playSuccessChime();
+    setToastMsg(`Added ${newVendorName.trim()} to your household.`);
     setNewVendorName('');
     setNewVendorPhone('');
     setShowAddVendor(false);
@@ -200,7 +209,7 @@ export default function HouseholdSettingsPage() {
       </div>
 
       {/* SECTION 1: Household Profile & Persisted Family Members */}
-      <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-5">
+      <div className="surface-card rounded-3xl p-6 space-y-5">
         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <Users className="w-5 h-5 text-blue-600" />
@@ -332,7 +341,7 @@ export default function HouseholdSettingsPage() {
       </div>
 
       {/* SECTION 2: Doorstep Vendors & Rate Card */}
-      <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-4">
+      <div className="surface-card rounded-3xl p-6 space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
           <div>
             <h2 className="text-sm font-black text-slate-900 tracking-tight">Doorstep Vendors & Rate Card</h2>
@@ -348,31 +357,47 @@ export default function HouseholdSettingsPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {vendors.map((v) => (
-            <div key={v.id} className="p-4 rounded-2xl border border-slate-200/80 bg-slate-50/50 hover:bg-slate-50 transition-all space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <span className="text-2xl p-1.5 bg-white rounded-xl shadow-2xs">{v.icon || '🏷️'}</span>
-                  <div>
+          {vendors.map((v) => {
+            const isDirty = Boolean(dirtyVendorIds[v.id]);
+            return (
+            <div
+              key={v.id}
+              className={`p-4 rounded-2xl border transition-all space-y-3 ${
+                isDirty
+                  ? 'border-amber-300 bg-amber-50/20'
+                  : 'border-slate-200/80 bg-slate-50/50 hover:bg-slate-50'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <span className="text-2xl p-1.5 bg-white rounded-xl shadow-2xs border border-slate-100 flex-shrink-0">{v.icon || '🏷️'}</span>
+                  <div className="min-w-0 flex-1">
                     <input
                       type="text"
                       value={v.displayName}
                       onChange={(e) => handleVendorFieldChange(v.id, 'displayName', e.target.value)}
-                      className="text-xs font-black text-slate-900 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-blue-500 focus:outline-none"
+                      className="w-full text-xs font-black text-slate-900 bg-white px-2.5 py-1 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                      aria-label="Vendor display name"
                     />
-                    <span className="text-[10px] text-slate-400 block capitalize">Category: {v.category}</span>
+                    <span className="text-[10px] text-slate-500 font-semibold block mt-0.5">
+                      {formatCategoryLabel(v.category)}
+                    </span>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-shrink-0">
                   <button
                     onClick={() => handleUpdateVendor(v)}
                     className={`text-xs font-bold px-3 py-1.5 rounded-xl flex items-center gap-1 transition-all ${
-                      savedId === v.id ? 'bg-emerald-600 text-white' : 'bg-white hover:bg-slate-100 border border-slate-200 text-slate-700'
+                      savedId === v.id
+                        ? 'bg-emerald-600 text-white'
+                        : isDirty
+                        ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-2xs'
+                        : 'bg-white hover:bg-slate-100 border border-slate-200 text-slate-700'
                     }`}
                   >
-                    {savedId === v.id ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5 text-blue-600" />}
-                    <span>{savedId === v.id ? 'Saved' : 'Save'}</span>
+                    {savedId === v.id ? <Check className="w-3.5 h-3.5" /> : <Save className={`w-3.5 h-3.5 ${isDirty ? 'text-white' : 'text-blue-600'}`} />}
+                    <span>{savedId === v.id ? 'Saved' : isDirty ? 'Save*' : 'Save'}</span>
                   </button>
                   {confirmDeleteVendorId === v.id ? (
                     <div className="flex items-center gap-1">
@@ -453,7 +478,8 @@ export default function HouseholdSettingsPage() {
                 </div>
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -488,8 +514,13 @@ export default function HouseholdSettingsPage() {
 
       {/* Add Vendor Modal */}
       {showAddVendor && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-slate-200 text-xs">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setShowAddVendor(false);
+          }}
+        >
+          <div className="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-slate-200 text-xs animate-modal-pop">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-sm font-black text-slate-900">Naya Doorstep Vendor Jodein</h3>
               <button onClick={() => setShowAddVendor(false)} className="text-slate-400 hover:text-slate-700">
@@ -571,6 +602,9 @@ export default function HouseholdSettingsPage() {
             </form>
           </div>
         </div>
+      )}
+      {toastMsg && (
+        <UndoToast message={toastMsg} onDismiss={() => setToastMsg(null)} durationSeconds={3} />
       )}
     </div>
   );

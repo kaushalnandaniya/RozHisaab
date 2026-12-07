@@ -21,7 +21,7 @@ export default async function HouseholdLayout({ children }: { children: React.Re
 
   return (
     <HouseholdProvider>
-      <div className="min-h-screen bg-[#f8fafc] text-slate-900 pb-24 md:pb-12">
+      <div className="min-h-screen bg-[#f6f8fb] text-slate-900 pb-24 md:pb-12">
         <HouseholdNavbar />
         {access.isDemo && <DemoModeBanner persona="household" />}
         <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 sm:pt-6">

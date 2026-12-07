@@ -5,7 +5,7 @@ import { getActiveHousehold, getErrorStatus } from '@/lib/db/context';
 import { parseHouseholdWithAI } from '@/lib/ai-parser';
 import { computeHouseholdVendorSummary } from '@/lib/ledger/calculator';
 import { isValidISODate, monthOf, monthRange, todayISO } from '@/lib/dates';
-import { formatQty } from '@/lib/persona';
+import { formatQty, formatCategoryLabel } from '@/lib/persona';
 
 /**
  * Dedicated Household Voice Endpoint (`/api/household/voice`).
@@ -209,7 +209,9 @@ export async function POST(req: NextRequest) {
 
       result.spokenResponseHindi = spokenAnswer;
       result.queryAnswer = {
-        title: result.query.targetCategory ? `${result.query.targetCategory.toUpperCase()} Hisaab` : `${timeLabel} Ka Kharch`,
+        title: result.query.targetCategory
+          ? `${formatCategoryLabel(result.query.targetCategory)} Hisaab`
+          : `${timeLabel} Ka Kharch`,
         summary: spokenAnswer,
         amount: totalPayable,
         details: `${formatQty(totalQty)} units across ${vendors.length} vendor(s)`,

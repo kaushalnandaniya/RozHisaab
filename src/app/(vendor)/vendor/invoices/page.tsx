@@ -13,12 +13,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Trash2,
-  Wallet
+  Wallet,
+  Search
 } from 'lucide-react';
 import { playSuccessChime, playUndoChime } from '@/lib/chime';
 import { formatMonthLabel, monthOf, shiftMonth } from '@/lib/dates';
 import { formatQty } from '@/lib/persona';
 import UpiQrCard from '@/components/UpiQrCard';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import UndoToast from '@/components/UndoToast';
 
 interface CustomerDelivery {
@@ -63,6 +65,9 @@ export default function VendorInvoicesPage() {
   const [payMethod, setPayMethod] = useState<'upi' | 'cash' | 'bank'>('upi');
   const [payNote, setPayNote] = useState('');
   const [savingPayment, setSavingPayment] = useState(false);
+  const [loadingCustomers, setLoadingCustomers] = useState(true);
+  const [paymentToDelete, setPaymentToDelete] = useState<CustomerPayment | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [billFilter, setBillFilter] = useState<'all' | 'pending' | 'settled'>('all');
   const [bulkCopied, setBulkCopied] = useState(false);
@@ -77,6 +82,7 @@ export default function VendorInvoicesPage() {
   }, []);
 
   const fetchCustomers = useCallback(async () => {
+    setLoadingCustomers(true);
     try {
       const qs = activeRoute.id ? `?routeId=${encodeURIComponent(activeRoute.id)}` : '';
       const res = await fetch(`/api/vendor/customers${qs}`, { cache: 'no-store' });
@@ -92,6 +98,8 @@ export default function VendorInvoicesPage() {
       }
     } catch (e) {
       console.error(e);
+    } finally {
+      setLoadingCustomers(false);
     }
   }, [activeRoute.id]);
 
@@ -229,6 +237,10 @@ export default function VendorInvoicesPage() {
     totalRouteBilled > 0 ? Math.min(100, Math.round((totalRoutePaid / totalRouteBilled) * 100)) : 100;
 
   const filteredCustomers = customers.filter((c) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (q && !`${c.flatNumber} ${c.customerName} ${c.phone || ''}`.toLowerCase().includes(q)) {
+      return false;
+    }
     if (billFilter === 'pending') return c.pendingBalance > 0;
     if (billFilter === 'settled') return c.pendingBalance <= 0;
     return true;
@@ -292,7 +304,7 @@ export default function VendorInvoicesPage() {
 
       {/* Route Vasooli Progress Card */}
       {customers.length > 0 && (
-        <div className="bg-white border border-slate-200/90 rounded-3xl p-5 shadow-2xs space-y-3">
+        <div className="surface-card rounded-3xl p-5 space-y-3">
           <div className="grid grid-cols-3 gap-3 text-left">
             <div>
               <span className="text-[11px] font-bold text-slate-400 uppercase block">Total Billed</span>
@@ -326,7 +338,7 @@ export default function VendorInvoicesPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
         {/* Flat Selector */}
-        <div className="md:col-span-5 lg:col-span-4 bg-white border border-slate-200/80 rounded-3xl p-5 shadow-xs space-y-3">
+        <div className="md:col-span-5 lg:col-span-4 surface-card rounded-3xl p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <label className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">
               Select Flat
@@ -346,8 +358,26 @@ export default function VendorInvoicesPage() {
               ))}
             </div>
           </div>
+
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search flat or customer..."
+              className="w-full pl-8 pr-3 py-2 text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+            />
+          </div>
+
           <div className="flex md:flex-col gap-2 overflow-x-auto pb-1 md:pb-0 scrollbar-none">
-            {filteredCustomers.length === 0 ? (
+            {loadingCustomers ? (
+              <div className="space-y-2 w-full animate-pulse">
+                {[1, 2, 3].map((n) => (
+                  <div key={n} className="h-16 rounded-2xl bg-slate-100" />
+                ))}
+              </div>
+            ) : filteredCustomers.length === 0 ? (
               <p className="text-xs text-slate-400 text-center py-6 bg-slate-50 rounded-2xl w-full">
                 No flats match this filter.
               </p>
@@ -391,9 +421,15 @@ export default function VendorInvoicesPage() {
 
         {/* Invoice & Event-Sourced Payment Recorder */}
         <div className="md:col-span-7 lg:col-span-8 space-y-5">
-          {currentCustomer ? (
+          {loadingCustomers && !currentCustomer ? (
+            <div className="surface-card rounded-3xl p-6 animate-pulse space-y-4">
+              <div className="h-7 w-48 bg-slate-200 rounded" />
+              <div className="h-32 bg-slate-100 rounded-2xl" />
+              <div className="h-11 bg-slate-200 rounded-2xl" />
+            </div>
+          ) : currentCustomer ? (
             <>
-              <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-5">
+              <div className="surface-card rounded-3xl p-6 space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
                   <div>
                     <span className="text-xs font-semibold text-slate-400">Customer Invoice ({monthLabel}):</span>
@@ -478,7 +514,7 @@ export default function VendorInvoicesPage() {
               )}
 
               {/* Partial / Full Payment Recorder + Immutable Payment Audit History */}
-              <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-4">
+              <div className="surface-card rounded-3xl p-6 space-y-4">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                   <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
                     <Wallet className="w-4 h-4 text-emerald-600" />
@@ -540,8 +576,9 @@ export default function VendorInvoicesPage() {
                             {new Date(p.paidAt).toLocaleDateString('en-IN')}
                           </span>
                           <button
-                            onClick={() => handleDeletePayment(p.id)}
-                            className="p-1 text-slate-400 hover:text-rose-600 rounded-lg"
+                            type="button"
+                            onClick={() => setPaymentToDelete(p)}
+                            className="p-1 text-slate-400 hover:text-rose-600 rounded-lg transition-colors"
                             title="Reverse payment"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -560,6 +597,26 @@ export default function VendorInvoicesPage() {
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={Boolean(paymentToDelete)}
+        title="Reverse Customer Payment?"
+        description={
+          currentCustomer
+            ? `Reversing this payment will restore ${currentCustomer.flatNumber}'s pending receivable balance.`
+            : 'Reversing this payment will restore the customer pending balance.'
+        }
+        summaryLeft={paymentToDelete ? `${paymentToDelete.method.toUpperCase()} Receipt` : ''}
+        summaryRight={paymentToDelete ? `₹${paymentToDelete.amount.toFixed(0)}` : ''}
+        confirmLabel="Reverse Payment"
+        onCancel={() => setPaymentToDelete(null)}
+        onConfirm={async () => {
+          if (!paymentToDelete) return;
+          const id = paymentToDelete.id;
+          setPaymentToDelete(null);
+          await handleDeletePayment(id);
+        }}
+      />
 
       {toastMsg && (
         <UndoToast message={toastMsg} onDismiss={() => setToastMsg(null)} durationSeconds={4} />

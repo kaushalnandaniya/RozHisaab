@@ -28,6 +28,7 @@ interface CommandPaletteProps {
   activeMemberName?: string;
   activeRouteId?: string;
   onLogout: () => Promise<void> | void;
+  hideTrigger?: boolean;
 }
 
 interface PaletteAction {
@@ -44,6 +45,7 @@ export default function CommandPalette({
   activeMemberName,
   activeRouteId,
   onLogout,
+  hideTrigger = false,
 }: CommandPaletteProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -68,8 +70,13 @@ export default function CommandPalette({
         setOpen(false);
       }
     };
+    const onOpenEvent = () => setOpen(true);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('rozhisaab:open-palette', onOpenEvent);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('rozhisaab:open-palette', onOpenEvent);
+    };
   }, [open]);
 
   useEffect(() => {
@@ -299,6 +306,7 @@ export default function CommandPalette({
   return (
     <>
       {/* Trigger Pill for Navbar */}
+      {!hideTrigger && (
       <button
         type="button"
         onClick={() => setOpen(true)}
@@ -312,17 +320,18 @@ export default function CommandPalette({
           Ctrl K
         </kbd>
       </button>
+      )}
 
       {/* Command Palette Modal */}
       {open && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-start justify-center pt-[10vh] px-4 animate-fade-in"
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-start justify-center pt-[10vh] px-4 animate-fade-in"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setOpen(false);
           }}
         >
           <div
-            className="w-full max-w-xl bg-white border border-slate-200 rounded-3xl shadow-2xl overflow-hidden"
+            className="w-full max-w-xl bg-white border border-slate-200 rounded-3xl shadow-2xl overflow-hidden animate-modal-pop"
             onKeyDown={handleKeyDown}
           >
             {/* Search / Command Input */}

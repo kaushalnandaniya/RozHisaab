@@ -13,10 +13,12 @@ import {
   Trash2,
   X,
   MessageSquare,
-  MapPin
+  MapPin,
+  Search
 } from 'lucide-react';
 import { playSuccessChime } from '@/lib/chime';
 import { formatQty, tradeMeta } from '@/lib/persona';
+import UndoToast from '@/components/UndoToast';
 
 interface Customer {
   id: string;
@@ -43,6 +45,8 @@ export default function VendorSettingsPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [confirmDeleteRouteId, setConfirmDeleteRouteId] = useState<string | null>(null);
   const [confirmDeleteFlatId, setConfirmDeleteFlatId] = useState<string | null>(null);
+  const [flatSearch, setFlatSearch] = useState('');
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Add Flat modal
   const [showAddFlat, setShowAddFlat] = useState(false);
@@ -95,6 +99,7 @@ export default function VendorSettingsPage() {
       });
       playSuccessChime();
       setSaved(true);
+      setToastMsg('Business profile saved!');
       setTimeout(() => setSaved(false), 2500);
     } finally {
       setIsSaving(false);
@@ -106,6 +111,7 @@ export default function VendorSettingsPage() {
     if (!newRouteInput.trim()) return;
     await updateVendor({ newRouteName: newRouteInput.trim() });
     playSuccessChime();
+    setToastMsg(`Created & switched to route "${newRouteInput.trim()}".`);
     setNewRouteInput('');
   };
 
@@ -113,12 +119,14 @@ export default function VendorSettingsPage() {
     await updateVendor({ deleteRouteId: id });
     playSuccessChime();
     setConfirmDeleteRouteId(null);
+    setToastMsg('Delivery route deleted.');
   };
 
   const handleDeleteFlat = async (id: string) => {
     await fetch(`/api/vendor/customers?id=${id}`, { method: 'DELETE' });
     playSuccessChime();
     setConfirmDeleteFlatId(null);
+    setToastMsg('Flat removed from route.');
     await fetchCustomers();
   };
 
@@ -148,6 +156,7 @@ export default function VendorSettingsPage() {
 
     playSuccessChime();
     setShowAddFlat(false);
+    setToastMsg(`Added ${newFlat.trim()} to ${activeRoute.name}.`);
     setNewFlat('');
     setNewName('');
     setNewPhone('');
@@ -176,7 +185,7 @@ export default function VendorSettingsPage() {
       </div>
 
       {/* SECTION 1: Business Profile */}
-      <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-4">
+      <div className="surface-card rounded-3xl p-6 space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <Store className="w-5 h-5 text-emerald-600" />
@@ -266,7 +275,7 @@ export default function VendorSettingsPage() {
       </div>
 
       {/* SECTION 2: Multi-Route Manager */}
-      <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-4">
+      <div className="surface-card rounded-3xl p-6 space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <MapPin className="w-5 h-5 text-emerald-600" />
@@ -349,7 +358,7 @@ export default function VendorSettingsPage() {
       </div>
 
       {/* SECTION 3: Active Route Flats */}
-      <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-4">
+      <div className="surface-card rounded-3xl p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
           <div>
             <div className="flex items-center gap-2">
@@ -360,20 +369,38 @@ export default function VendorSettingsPage() {
             </div>
           </div>
 
-          <button
-            onClick={() => {
-              setAddError(null);
-              setShowAddFlat(true);
-            }}
-            className="bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-xs px-3.5 py-2 rounded-xl shadow-xs transition-all flex items-center gap-1 self-start sm:self-auto"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Flat to Route</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <div className="relative w-44 sm:w-52">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={flatSearch}
+                onChange={(e) => setFlatSearch(e.target.value)}
+                placeholder="Search flats..."
+                className="w-full pl-8 pr-3 py-2 text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+              />
+            </div>
+
+            <button
+              onClick={() => {
+                setAddError(null);
+                setShowAddFlat(true);
+              }}
+              className="bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-xs px-3.5 py-2 rounded-xl shadow-xs transition-all flex items-center gap-1"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Flat</span>
+            </button>
+          </div>
         </div>
 
         <div className="space-y-2">
-          {customers.map((c) => (
+          {customers
+            .filter((c) => {
+              const q = flatSearch.trim().toLowerCase();
+              return !q || `${c.flatNumber} ${c.customerName} ${c.phone || ''}`.toLowerCase().includes(q);
+            })
+            .map((c) => (
             <div key={c.id} className="p-3.5 rounded-2xl border border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3 text-xs">
               <div className="flex items-center gap-3">
                 <span className="font-mono font-black text-xs bg-slate-900 text-white px-2.5 py-1 rounded-xl">
@@ -446,8 +473,13 @@ export default function VendorSettingsPage() {
 
       {/* Add Flat Modal */}
       {showAddFlat && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-slate-200 text-xs text-slate-900">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setShowAddFlat(false);
+          }}
+        >
+          <div className="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-slate-200 text-xs text-slate-900 animate-modal-pop">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-sm font-black text-slate-900">Add Flat to {activeRoute.name}</h3>
               <button onClick={() => setShowAddFlat(false)} className="text-slate-400 hover:text-slate-700">
@@ -520,6 +552,9 @@ export default function VendorSettingsPage() {
             </form>
           </div>
         </div>
+      )}
+      {toastMsg && (
+        <UndoToast message={toastMsg} onDismiss={() => setToastMsg(null)} durationSeconds={3} />
       )}
     </div>
   );

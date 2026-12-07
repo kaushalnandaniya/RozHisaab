@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { Download, Printer, QrCode, IndianRupee, CheckCircle2 } from 'lucide-react';
+import { Download, Printer, QrCode, IndianRupee, CheckCircle2, Copy, Check } from 'lucide-react';
 import { playSuccessChime } from '@/lib/chime';
 
 interface UpiQrCardProps {
@@ -25,6 +25,20 @@ export default function UpiQrCard({
   accent = 'blue',
 }: UpiQrCardProps) {
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [copiedUpi, setCopiedUpi] = useState(false);
+
+  const upiHandle = (() => {
+    const match = upiLink.match(/[?&]pa=([^&]+)/);
+    return match ? decodeURIComponent(match[1]) : '';
+  })();
+
+  const handleCopyUpiId = () => {
+    if (!upiHandle) return;
+    navigator.clipboard.writeText(upiHandle);
+    playSuccessChime();
+    setCopiedUpi(true);
+    setTimeout(() => setCopiedUpi(false), 2000);
+  };
 
   useEffect(() => {
     if (!upiLink || amount <= 0) {
@@ -128,13 +142,13 @@ export default function UpiQrCard({
       : 'bg-blue-50 text-blue-700 border-blue-200';
 
   return (
-    <div className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-xs flex flex-col sm:flex-row items-center gap-5">
-      <div className="flex-shrink-0 bg-slate-50 border border-slate-200 rounded-2xl p-3 flex flex-col items-center">
+    <div className="surface-card rounded-3xl p-5 flex flex-col sm:flex-row items-center gap-5">
+      <div className="flex-shrink-0 bg-slate-50 border border-slate-200/90 rounded-2xl p-3 flex flex-col items-center">
         {qrDataUrl ? (
           <img
             src={qrDataUrl}
             alt={`UPI QR code to pay ₹${amount.toFixed(0)} to ${payeeName}`}
-            className="w-36 h-36 rounded-xl"
+            className="w-36 h-36 rounded-xl bg-white p-1 border border-slate-100"
           />
         ) : (
           <div className="w-36 h-36 flex items-center justify-center text-slate-300">
@@ -144,20 +158,33 @@ export default function UpiQrCard({
         <span className="text-[10px] font-bold text-slate-500 mt-1.5">GPay • PhonePe • Paytm</span>
       </div>
 
-      <div className="flex-1 space-y-2.5 text-center sm:text-left">
+      <div className="flex-1 space-y-2.5 text-center sm:text-left min-w-0">
         <div className="flex items-center justify-center sm:justify-start gap-2 flex-wrap">
           <span className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${badgeClass}`}>
             Scan & Pay UPI QR
           </span>
-          <span className="text-[11px] font-semibold text-slate-400">{subtitle}</span>
+          <span className="text-[11px] font-semibold text-slate-400 truncate">{subtitle}</span>
         </div>
 
         <div>
-          <p className="text-sm font-black text-slate-900">{payeeName}</p>
-          <p className="text-xl font-black text-slate-900 flex items-center justify-center sm:justify-start mt-0.5">
-            <IndianRupee className="w-4 h-4 stroke-[2.5]" />
-            <span>{amount.toFixed(0)}</span>
-          </p>
+          <p className="text-sm font-black text-slate-900 truncate">{payeeName}</p>
+          <div className="flex items-center justify-center sm:justify-start gap-2.5 flex-wrap mt-0.5">
+            <p className="text-2xl font-black text-slate-900 tabular-nums inline-flex items-center">
+              <IndianRupee className="w-4 h-4 stroke-[2.5]" />
+              <span>{amount.toFixed(0)}</span>
+            </p>
+            {upiHandle && (
+              <button
+                type="button"
+                onClick={handleCopyUpiId}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-mono font-bold text-slate-700 transition-colors"
+                title="Copy UPI ID"
+              >
+                <span>{upiHandle}</span>
+                {copiedUpi ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3 text-slate-500" />}
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">

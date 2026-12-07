@@ -15,7 +15,8 @@ import {
   ChevronDown,
   Check,
   Volume2,
-  VolumeX
+  VolumeX,
+  Search
 } from 'lucide-react';
 import { playSuccessChime } from '@/lib/chime';
 import { isAudioMuted, setAudioMuted, subscribeAudioPref } from '@/lib/audio-prefs';
@@ -60,11 +61,11 @@ export default function VendorNavbar() {
   return (
     <>
       {/* Desktop Top Header — Clean Light-Surface Emerald Theme */}
-      <header className="hidden md:block sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/90 print:hidden">
+      <header className="hidden md:block sticky top-0 z-40 bg-white/90 backdrop-blur-xl border-b border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)] print:hidden">
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
           {/* Left: Business Identity */}
           <Link href="/vendor" className="flex items-center gap-2.5 group flex-shrink-0">
-            <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white shadow-sm bg-emerald-600 group-hover:bg-emerald-700 transition-colors">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white shadow-sm bg-gradient-to-br from-emerald-600 to-teal-600 group-hover:from-emerald-700 group-hover:to-teal-700 transition-all">
               <span className="text-lg">{trade.icon}</span>
             </div>
             <div className="leading-tight">
@@ -78,7 +79,7 @@ export default function VendorNavbar() {
           </Link>
 
           {/* Center: Primary Tabs */}
-          <nav className="flex items-center gap-1 bg-slate-100/90 p-1 rounded-2xl border border-slate-200/70">
+          <nav className="flex items-center gap-1 bg-slate-100/90 p-1 rounded-2xl border border-slate-200/80">
             {VENDOR_NAV.map((item) => {
               const Icon = item.icon;
               const isActive = pathname === item.href;
@@ -88,7 +89,7 @@ export default function VendorNavbar() {
                   href={item.href}
                   className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
                     isActive
-                      ? 'bg-white text-emerald-700 shadow-xs'
+                      ? 'bg-white text-emerald-700 shadow-xs ring-1 ring-slate-200/70'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                   }`}
                 >
@@ -101,11 +102,19 @@ export default function VendorNavbar() {
 
           {/* Right: Quick Command + Audio Mute + Isolated Workspace Badge + Route/Account Menu */}
           <div className="flex items-center gap-2 flex-shrink-0">
-            <CommandPalette
-              persona="vendor"
-              activeRouteId={activeRoute.id}
-              onLogout={logout}
-            />
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event('rozhisaab:open-palette'))}
+              className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors"
+              title="Quick Command & Navigation (Ctrl+K)"
+              aria-label="Open Quick Command Palette"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Quick log or jump...</span>
+              <kbd className="hidden lg:inline-flex items-center px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono font-bold text-slate-500">
+                Ctrl K
+              </kbd>
+            </button>
             <button
               type="button"
               onClick={toggleMute}
@@ -214,6 +223,15 @@ export default function VendorNavbar() {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            onClick={() => window.dispatchEvent(new Event('rozhisaab:open-palette'))}
+            className="p-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 hover:text-emerald-700"
+            aria-label="Open quick command palette"
+            title="Quick log or jump"
+          >
+            <Search className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
             onClick={toggleMute}
             className="p-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-600"
             aria-label={muted ? 'Unmute audio' : 'Mute audio'}
@@ -295,8 +313,8 @@ export default function VendorNavbar() {
       )}
 
       {/* Mobile Bottom Tab Bar */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 pt-1.5 pb-safe shadow-lg print:hidden">
-        <div className="grid grid-cols-4 max-w-md mx-auto">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-xl border-t border-slate-200/90 px-2 pt-1.5 pb-safe shadow-[0_-4px_20px_rgba(15,23,42,0.06)] print:hidden">
+        <div className="grid grid-cols-4 gap-1 max-w-md mx-auto">
           {VENDOR_NAV.map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;
@@ -304,17 +322,30 @@ export default function VendorNavbar() {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-colors ${
-                  isActive ? 'text-emerald-600 font-bold' : 'text-slate-500 font-medium'
+                className={`flex flex-col items-center justify-center py-1.5 rounded-2xl transition-all ${
+                  isActive ? 'text-emerald-700 font-extrabold' : 'text-slate-500 font-medium'
                 }`}
               >
-                <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5]' : 'stroke-[1.8]'}`} />
+                <span
+                  className={`px-3 py-1 rounded-full transition-colors ${
+                    isActive ? 'bg-emerald-50 text-emerald-600' : ''
+                  }`}
+                >
+                  <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.4]' : 'stroke-[1.8]'}`} />
+                </span>
                 <span className="text-[11px] mt-0.5">{item.label}</span>
               </Link>
             );
           })}
         </div>
       </nav>
+      {/* Single mounted CommandPalette visible on both desktop & mobile */}
+      <CommandPalette
+        persona="vendor"
+        activeRouteId={activeRoute.id}
+        onLogout={logout}
+        hideTrigger
+      />
     </>
   );
 }

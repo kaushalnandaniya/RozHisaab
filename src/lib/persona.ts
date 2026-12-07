@@ -72,3 +72,22 @@ export function tradeMeta(category?: string | null): TradeMeta {
 export function formatQty(qty: number): string {
   return Number.isInteger(qty) ? String(qty) : qty.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
 }
+
+const CATEGORY_LABELS: Record<string, string> = {
+  milk: 'Milk & Dairy',
+  water: '20L Water Cans',
+  laundry: 'Presswala & Laundry',
+  maid: 'House Help / Maid',
+  tiffin: 'Tiffin Service',
+  newspaper: 'Newspaper',
+  car_wash: 'Car Wash',
+  cook: 'Home Cook',
+  driver: 'Driver',
+  gardener: 'Gardener / Mali',
+  custom: 'Custom Service',
+};
+
+export function formatCategoryLabel(category?: string | null): string {
+  const key = (category || 'custom').toLowerCase();
+  return CATEGORY_LABELS[key] || key.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}

@@ -15,11 +15,13 @@ import {
   Target,
   TrendingUp,
   Check,
-  PieChart
+  PieChart,
+  Search
 } from 'lucide-react';
 import { formatMonthLabel, monthOf, shiftMonth, todayISO } from '@/lib/dates';
 import { formatQty } from '@/lib/persona';
 import EntryEditorModal, { EditableEntry } from '@/components/EntryEditorModal';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import UndoToast from '@/components/UndoToast';
 import { playSuccessChime, playUndoChime } from '@/lib/chime';
 
@@ -59,6 +61,7 @@ export default function HouseholdLedgerPage() {
   const [activeMonth, setActiveMonth] = useState<string>(() => monthOf());
   const [vendors, setVendors] = useState<VendorWithLedger[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [editingEntry, setEditingEntry] = useState<EditableEntry | null>(null);
   const [entryToDelete, setEntryToDelete] = useState<{
@@ -225,8 +228,28 @@ export default function HouseholdLedgerPage() {
     }
   };
 
-  const filteredVendors =
-    selectedCategory === 'all' ? vendors : vendors.filter((v) => v.category === selectedCategory);
+  const filteredVendors = (
+    selectedCategory === 'all' ? vendors : vendors.filter((v) => v.category === selectedCategory)
+  ).map((v) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return v;
+    const vendorMatches = v.displayName.toLowerCase().includes(q) || v.category.toLowerCase().includes(q);
+    if (vendorMatches) return v;
+    return {
+      ...v,
+      entries: v.entries.filter((e) => {
+        let notes = '';
+        if (e.metadata) {
+          try {
+            notes = String(JSON.parse(e.metadata)?.notes || '');
+          } catch {
+            notes = '';
+          }
+        }
+        return `${e.entryDate} ${e.action} ${e.loggedBy || ''} ${notes}`.toLowerCase().includes(q);
+      }),
+    };
+  }).filter((v) => !searchQuery.trim() || v.entries.length > 0 || v.displayName.toLowerCase().includes(searchQuery.trim().toLowerCase()));
 
   const totalBilled = vendors.reduce((acc, v) => acc + (v.summary?.totalCharges || 0), 0);
   const totalPaidAndAdv = vendors.reduce(
@@ -326,7 +349,7 @@ export default function HouseholdLedgerPage() {
       {/* Monthly Budget & Category Spend Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Budget Meter */}
-        <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-3xl p-5 shadow-2xs space-y-3.5">
+        <div className="lg:col-span-5 surface-card rounded-3xl p-5 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
@@ -415,7 +438,7 @@ export default function HouseholdLedgerPage() {
         </div>
 
         {/* Category Spend Breakdown */}
-        <div className="lg:col-span-7 bg-white border border-slate-200/90 rounded-3xl p-5 shadow-2xs space-y-3">
+        <div className="lg:col-span-7 surface-card rounded-3xl p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
@@ -479,44 +502,75 @@ export default function HouseholdLedgerPage() {
         </div>
       </div>
 
-      {/* Category Filter Pills */}
-      <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
-        <button
-          type="button"
-          onClick={() => setSelectedCategory('all')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
-            selectedCategory === 'all'
-              ? 'bg-slate-900 text-white shadow-2xs'
-              : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          All Vendors ({vendors.length})
-        </button>
-        {vendors.map((v) => (
+      {/* Search + Category Filter Pills */}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="relative sm:w-64 flex-shrink-0">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search notes, member or date..."
+            className="w-full pl-9 pr-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 shadow-2xs"
+          />
+        </div>
+
+        <div className="flex gap-2 overflow-x-auto pb-1 sm:pb-0 scrollbar-none flex-1">
           <button
             type="button"
-            key={v.id}
-            onClick={() => setSelectedCategory(v.category)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap flex items-center gap-1.5 transition-all ${
-              selectedCategory === v.category
-                ? 'bg-blue-600 text-white shadow-2xs'
+            onClick={() => setSelectedCategory('all')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+              selectedCategory === 'all'
+                ? 'bg-slate-900 text-white shadow-2xs'
                 : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
             }`}
           >
-            <span>{v.icon}</span>
-            <span>{v.displayName.split('(')[0].trim()}</span>
+            All Vendors ({vendors.length})
           </button>
-        ))}
+          {vendors.map((v) => (
+            <button
+              type="button"
+              key={v.id}
+              onClick={() => setSelectedCategory(v.category)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap flex items-center gap-1.5 transition-all ${
+                selectedCategory === v.category
+                  ? 'bg-blue-600 text-white shadow-2xs'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <span>{v.icon}</span>
+              <span>{v.displayName.split('(')[0].trim()}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
-      {loading && <p className="text-xs text-slate-400 font-semibold">Loading {monthLabel} ledger...</p>}
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5" aria-label="Loading ledger">
+          {[1, 2, 3].map((n) => (
+            <div key={n} className="surface-card rounded-3xl p-5 animate-pulse space-y-4">
+              <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
+                <div className="w-11 h-11 rounded-2xl bg-slate-100" />
+                <div className="space-y-2 flex-1">
+                  <div className="h-3.5 bg-slate-200 rounded-lg w-3/4" />
+                  <div className="h-3 bg-slate-100 rounded-lg w-1/2" />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <div className="h-8 bg-slate-100 rounded-xl" />
+                <div className="h-8 bg-slate-100 rounded-xl" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       {/* Vendor Ledger Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 ${loading ? 'hidden' : ''}`}>
         {filteredVendors.map((vendor) => (
           <div
             key={vendor.id}
-            className="bg-white border border-slate-200/90 rounded-3xl p-5 shadow-2xs flex flex-col justify-between gap-4"
+            className="surface-card rounded-3xl p-5 flex flex-col justify-between gap-4"
           >
             <div className="space-y-3.5">
               <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
@@ -673,55 +727,25 @@ export default function HouseholdLedgerPage() {
         onSave={handleSaveEditedEntry}
       />
 
-      {entryToDelete && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setEntryToDelete(null);
-          }}
-        >
-          <div className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center flex-shrink-0">
-                <Trash2 className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-base font-extrabold text-slate-900">Delete Ledger Entry?</h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  Remove <strong className="text-slate-800">{entryToDelete.vendorName}</strong> (
-                  {entryToDelete.entryDate}) from {monthLabel}.
-                </p>
-              </div>
-            </div>
-            <div className="bg-slate-50 border border-slate-200/80 rounded-2xl px-3.5 py-2.5 flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-700">{entryToDelete.label}</span>
-              <span className="font-extrabold text-slate-900 tabular-nums">
-                ₹{entryToDelete.amount.toFixed(0)}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setEntryToDelete(null)}
-                className="flex-1 py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const id = entryToDelete.id;
-                  setEntryToDelete(null);
-                  await handleDeleteEntry(id);
-                }}
-                className="flex-1 py-2.5 px-4 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-bold text-xs rounded-xl shadow-xs transition-all"
-              >
-                Delete Entry
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        isOpen={Boolean(entryToDelete)}
+        title="Delete Ledger Entry?"
+        description={
+          entryToDelete
+            ? `Remove ${entryToDelete.vendorName} (${entryToDelete.entryDate}) from ${monthLabel}.`
+            : ''
+        }
+        summaryLeft={entryToDelete?.label}
+        summaryRight={entryToDelete ? `₹${entryToDelete.amount.toFixed(0)}` : ''}
+        confirmLabel="Delete Entry"
+        onCancel={() => setEntryToDelete(null)}
+        onConfirm={async () => {
+          if (!entryToDelete) return;
+          const id = entryToDelete.id;
+          setEntryToDelete(null);
+          await handleDeleteEntry(id);
+        }}
+      />
 
       {toastMsg && (
         <UndoToast message={toastMsg} onDismiss={() => setToastMsg(null)} durationSeconds={4} />

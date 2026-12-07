@@ -17,6 +17,7 @@ import {
 import { playSuccessChime, playUndoChime } from '@/lib/chime';
 import { formatMonthLabel, isValidMonth, monthOf, shiftMonth } from '@/lib/dates';
 import UpiQrCard from '@/components/UpiQrCard';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import UndoToast from '@/components/UndoToast';
 
 interface Vendor {
@@ -27,6 +28,10 @@ interface Vendor {
   vendorPhone?: string;
   unit: string;
   unitRate: number;
+  summary?: {
+    netPayable: number;
+    entryCount: number;
+  };
 }
 
 interface HouseholdPayment {
@@ -54,6 +59,7 @@ export default function HouseholdSettlePage() {
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
   const [savingPayment, setSavingPayment] = useState(false);
+  const [paymentToDelete, setPaymentToDelete] = useState<HouseholdPayment | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Record payment form
@@ -72,9 +78,9 @@ export default function HouseholdSettlePage() {
     if (qVendor) setSelectedVendorId(qVendor);
   }, []);
 
-  const fetchVendors = useCallback(async () => {
+  const fetchVendors = useCallback(async (monthStr: string) => {
     try {
-      const res = await fetch('/api/household/vendors', { cache: 'no-store' });
+      const res = await fetch(`/api/household/vendors?month=${monthStr}`, { cache: 'no-store' });
       const data = await res.json();
       if (data.vendors && data.vendors.length > 0) {
         setVendors(data.vendors);
@@ -113,8 +119,8 @@ export default function HouseholdSettlePage() {
   }, []);
 
   useEffect(() => {
-    fetchVendors();
-  }, [household.id, fetchVendors]);
+    fetchVendors(activeMonth);
+  }, [household.id, activeMonth, fetchVendors]);
 
   useEffect(() => {
     if (selectedVendorId) {
@@ -152,7 +158,7 @@ export default function HouseholdSettlePage() {
         playSuccessChime();
         setPayNote('');
         setToastMsg(`Recorded ₹${amt.toFixed(0)} (${payMethod.toUpperCase()}) payment.`);
-        await fetchSettlement(selectedVendorId, activeMonth);
+        await Promise.all([fetchSettlement(selectedVendorId, activeMonth), fetchVendors(activeMonth)]);
       }
     } finally {
       setSavingPayment(false);
@@ -165,7 +171,7 @@ export default function HouseholdSettlePage() {
     if (res.ok) {
       playUndoChime();
       setToastMsg('Payment reversed.');
-      await fetchSettlement(selectedVendorId, activeMonth);
+      await Promise.all([fetchSettlement(selectedVendorId, activeMonth), fetchVendors(activeMonth)]);
     }
   };
 
@@ -193,39 +199,70 @@ export default function HouseholdSettlePage() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-        <div className="md:col-span-5 lg:col-span-4 bg-white border border-slate-200/80 rounded-3xl p-5 shadow-xs space-y-3">
-          <label className="text-xs font-extrabold text-slate-500 uppercase tracking-wider block">
-            Kiska Hisaab Bhejna Hai?
-          </label>
+        <div className="md:col-span-5 lg:col-span-4 surface-card rounded-3xl p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">
+              Select Vendor
+            </label>
+            <span className="text-[11px] font-semibold text-slate-400">{monthLabel}</span>
+          </div>
           <div className="flex md:flex-col gap-2 overflow-x-auto pb-1 md:pb-0 scrollbar-none">
-            {vendors.map((v) => (
-              <button
-                key={v.id}
-                onClick={() => setSelectedVendorId(v.id)}
-                className={`p-3.5 rounded-2xl flex items-center gap-3 border transition-all text-left flex-shrink-0 md:flex-shrink w-full ${
-                  selectedVendorId === v.id
-                    ? 'border-blue-600 bg-blue-50/80 shadow-xs'
-                    : 'border-slate-200/80 bg-white hover:bg-slate-50'
-                }`}
-              >
-                <span className="text-3xl">{v.icon}</span>
-                <div className="flex-1 truncate">
-                  <span className="text-sm font-bold text-slate-900 block truncate">{v.displayName}</span>
-                  <span className="text-xs text-slate-500 font-medium">Rate: ₹{v.unitRate}/{v.unit}</span>
-                </div>
-              </button>
-            ))}
+            {vendors.map((v) => {
+              const due = v.summary?.netPayable ?? 0;
+              return (
+                <button
+                  key={v.id}
+                  onClick={() => setSelectedVendorId(v.id)}
+                  className={`p-3.5 rounded-2xl flex items-center gap-3 border transition-all text-left flex-shrink-0 md:flex-shrink min-w-[210px] md:min-w-0 md:w-full ${
+                    selectedVendorId === v.id
+                      ? 'border-blue-600 bg-blue-50/80 shadow-xs ring-1 ring-blue-500/20'
+                      : 'border-slate-200/80 bg-white hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="text-2xl w-10 h-10 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center flex-shrink-0">
+                    {v.icon}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <span className="text-sm font-bold text-slate-900 block truncate">
+                      {v.displayName.split('(')[0].trim()}
+                    </span>
+                    <span className="text-[11px] text-slate-500 font-medium">
+                      ₹{v.unitRate}/{v.unit} • {v.summary?.entryCount ?? 0} logs
+                    </span>
+                  </div>
+                  <div className="text-right flex-shrink-0">
+                    {due > 0 ? (
+                      <span className="text-xs font-extrabold text-blue-700 tabular-nums">
+                        ₹{due.toFixed(0)}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                        Settled
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
 
         <div className="md:col-span-7 lg:col-span-8 space-y-5">
           {loading && !summary ? (
-            <div className="bg-white border border-slate-200/80 rounded-3xl p-8 text-center text-xs text-slate-400">
-              Calculating {monthLabel} settlement...
+            <div className="surface-card rounded-3xl p-6 animate-pulse space-y-4">
+              <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+                <div className="space-y-2">
+                  <div className="h-3 w-32 bg-slate-100 rounded" />
+                  <div className="h-5 w-48 bg-slate-200 rounded" />
+                </div>
+                <div className="h-8 w-20 bg-slate-200 rounded-xl" />
+              </div>
+              <div className="h-32 bg-slate-100 rounded-2xl" />
+              <div className="h-11 bg-slate-200 rounded-2xl" />
             </div>
           ) : summary && (
             <>
-              <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-5">
+              <div className="surface-card rounded-3xl p-6 space-y-5">
                 <div className="flex items-center justify-between pb-4 border-b border-slate-100">
                   <div>
                     <span className="text-xs font-semibold text-slate-400">Payable To Vendor ({summary.month}):</span>
@@ -233,7 +270,7 @@ export default function HouseholdSettlePage() {
                   </div>
                   <div className="text-right">
                     <span className="text-xs font-semibold text-slate-400 block">Balance Payable:</span>
-                    <span className="text-2xl font-black text-blue-600 flex items-center justify-end">
+                    <span className="text-2xl font-black text-blue-600 tabular-nums flex items-center justify-end">
                       <IndianRupee className="w-5 h-5 stroke-[2.5]" />
                       {summary.totalAmountPayable.toFixed(0)}
                     </span>
@@ -248,7 +285,7 @@ export default function HouseholdSettlePage() {
                   {summary.whatsappMessage}
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                <div className="flex flex-col sm:flex-row gap-3 pt-1">
                   <a
                     href={shareUrl}
                     target="_blank"
@@ -264,9 +301,10 @@ export default function HouseholdSettlePage() {
                     <a
                       href={summary.upiPaymentLink}
                       className="bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-bold py-3.5 px-5 rounded-2xl flex items-center justify-center gap-2 text-sm shadow-md shadow-indigo-600/20 transition-all"
+                      title="Opens UPI app on mobile phones; scan the QR below on desktop"
                     >
                       <IndianRupee className="w-4 h-4" />
-                      <span>Pay via UPI</span>
+                      <span>Pay via UPI (Mobile)</span>
                     </a>
                   )}
 
@@ -301,7 +339,7 @@ export default function HouseholdSettlePage() {
               )}
 
               {/* Record Settlement Payment Card (Event-Sourced HouseholdPayment) */}
-              <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-4">
+              <div className="surface-card rounded-3xl p-6 space-y-4">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                   <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4 text-blue-600" />
@@ -361,8 +399,9 @@ export default function HouseholdSettlePage() {
                             {new Date(p.paidAt).toLocaleDateString('en-IN')}
                           </span>
                           <button
-                            onClick={() => handleDeletePayment(p.id)}
-                            className="p-1 text-slate-400 hover:text-rose-600 rounded-lg"
+                            type="button"
+                            onClick={() => setPaymentToDelete(p)}
+                            className="p-1 text-slate-400 hover:text-rose-600 rounded-lg transition-colors"
                             title="Reverse payment"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -377,6 +416,22 @@ export default function HouseholdSettlePage() {
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={Boolean(paymentToDelete)}
+        title="Reverse Recorded Payment?"
+        description="Reversing this payment will restore the vendor's net payable balance."
+        summaryLeft={paymentToDelete ? `${paymentToDelete.method.toUpperCase()} Payment` : ''}
+        summaryRight={paymentToDelete ? `₹${paymentToDelete.amount.toFixed(0)}` : ''}
+        confirmLabel="Reverse Payment"
+        onCancel={() => setPaymentToDelete(null)}
+        onConfirm={async () => {
+          if (!paymentToDelete) return;
+          const id = paymentToDelete.id;
+          setPaymentToDelete(null);
+          await handleDeletePayment(id);
+        }}
+      />
 
       {toastMsg && (
         <UndoToast message={toastMsg} onDismiss={() => setToastMsg(null)} durationSeconds={4} />

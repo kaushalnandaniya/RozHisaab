@@ -227,6 +227,8 @@ export default function MicButton({
     setTypedCommand('');
   };
 
+  const showFloatingVoice = false; // managed smoothly by dashboards
+  void showFloatingVoice;
   const isVendor = variant === 'vendor';
   const busy = Boolean(isProcessing || isTranscribing);
 
@@ -324,14 +326,14 @@ export default function MicButton({
             onClick={toggleListening}
             disabled={busy}
             aria-label={isListening ? 'Stop listening' : 'Tap to speak'}
-            className={`relative z-10 w-24 h-24 rounded-full flex flex-col items-center justify-center text-white transition-all active:scale-95 shadow-lg ${
+            className={`relative z-10 w-24 h-24 rounded-full flex flex-col items-center justify-center text-white transition-all active:scale-95 ${
               isListening
-                ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-500/40 ring-4 ring-rose-100'
+                ? 'bg-rose-600 hover:bg-rose-700 shadow-xl shadow-rose-500/35 ring-4 ring-rose-100'
                 : busy
-                ? 'bg-amber-500 shadow-amber-500/30'
+                ? 'bg-amber-500 shadow-lg shadow-amber-500/30 ring-4 ring-amber-50'
                 : isVendor
-                ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/30 ring-4 ring-emerald-50'
-                : 'bg-blue-600 hover:bg-blue-700 shadow-blue-600/30 ring-4 ring-blue-50'
+                ? 'bg-gradient-to-br from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 shadow-xl shadow-emerald-600/25 ring-4 ring-emerald-50'
+                : 'bg-gradient-to-br from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-xl shadow-blue-600/25 ring-4 ring-blue-50'
             }`}
           >
             {busy ? (
@@ -344,7 +346,7 @@ export default function MicButton({
           </button>
         </div>
 
-        <span className="mt-2.5 text-xs font-bold text-slate-700">
+        <span aria-live="polite" className="mt-2.5 text-xs font-bold text-slate-700">
           {isTranscribing
             ? 'Transcribing audio...'
             : isProcessing

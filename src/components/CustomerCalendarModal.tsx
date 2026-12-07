@@ -243,10 +243,15 @@ export default function CustomerCalendarModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto animate-fade-in">
-      <div className="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
-        {/* Clean Light Header */}
-        <div className="p-5 sm:p-6 border-b border-slate-100 bg-slate-50/70">
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto animate-fade-in"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !isUpdating) onClose();
+      }}
+    >
+      <div className="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-auto animate-modal-pop">
+        {/* Refined Header */}
+        <div className="p-5 sm:p-6 border-b border-slate-100 bg-gradient-to-br from-emerald-50/70 via-white to-slate-50">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
               <span className="text-2xl w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center flex-shrink-0">
@@ -339,6 +344,25 @@ export default function CustomerCalendarModal({
             </div>
             <span className="text-xs text-slate-500 font-medium tabular-nums">
               Tap any date to edit • Month bill: <strong className="text-slate-900">₹{monthBilledAmount.toFixed(0)}</strong>
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-500">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-white border border-slate-300" />
+              Regular
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-200 border border-emerald-400" />
+              Extra
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-amber-100 border border-amber-300" />
+              Leave (Chhutti)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+              Today
             </span>
           </div>
 
